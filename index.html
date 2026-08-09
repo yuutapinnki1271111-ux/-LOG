@@ -292,6 +292,7 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
     <div class="cap">データ</div>
     <button id="btnExport"><span class="ico">↓</span>書き出し（JSON）</button>
     <label><span class="ico">↑</span>読み込み（JSON）<input type="file" id="fileImport" accept="application/json" hidden></label>
+    <label><span class="ico">↑</span>MDから登録<input type="file" id="fileMdImport" accept=".md,text/markdown,text/plain" hidden></label>
     <p class="sub">記録はこの端末のブラウザ内に保存されます。機種変更や履歴削除に備えて、ときどき書き出しておくと安全です。</p>
   </div>
 
@@ -958,6 +959,96 @@ $('fileImport').onchange = async e => {
     for(const r of arr) if(r?.id) await idbPut(r);
     recipes = await idbAll(); render(); toast(`${arr.length}件 読み込みました`);
   }catch{ toast('読み込めませんでした'); }
+  e.target.value = '';
+};
+
+/* ══════════════ MDインポート ══════════════ */
+function parseMd(text){
+  const lines = text.split('\n');
+  const rec = {id: crypto.randomUUID(), created: Date.now(), updated: Date.now()};
+
+  // タイトル（# 行）
+  const titleLine = lines.find(l => /^# /.test(l));
+  if(titleLine) rec.title = titleLine.replace(/^# /, '').trim();
+
+  // 材料：テーブル行を抽出
+  const ingrLines = [];
+  let inTable = false;
+  for(const l of lines){
+    if(/^\|[-| ]+\|/.test(l)){ inTable = true; continue; } // セパレータ行
+    if(inTable && /^\|/.test(l)){
+      const cols = l.split('|').map(c=>c.trim()).filter(Boolean);
+      if(cols.length >= 2 && cols[0] !== '材料' && cols[0] !== '---'){
+        const item = cols[0];
+        const qty  = cols[1] || '';
+        const note = cols[2] || '';
+        ingrLines.push(note ? `${item} ${qty}（${note}）` : `${item} ${qty}`);
+      }
+    } else if(inTable && l.trim() === ''){
+      inTable = false;
+    }
+  }
+  // テーブル以外の箇条書き材料（テーブルがない場合のフォールバック）
+  if(!ingrLines.length){
+    let inIngr = false;
+    for(const l of lines){
+      if(/^## (材料|食材)/.test(l)){ inIngr = true; continue; }
+      if(inIngr && /^##/.test(l)) break;
+      if(inIngr && /^[-*]/.test(l)) ingrLines.push(l.replace(/^[-*]\s*/,'').trim());
+    }
+  }
+  if(ingrLines.length) rec.ingredients = ingrLines.join('\n');
+
+  // 作り方：番号リスト or ## 作り方セクション
+  const stepsLines = [];
+  let inSteps = false;
+  for(const l of lines){
+    if(/^## (作り方|手順|レシピ|工程)/.test(l)){ inSteps = true; continue; }
+    if(inSteps && /^##/.test(l)) break;
+    if(inSteps && /^\d+[\.．]/.test(l)) stepsLines.push(l.trim());
+    if(inSteps && /^[-*]/.test(l)) stepsLines.push(l.replace(/^[-*]\s*/,'').trim());
+  }
+  if(stepsLines.length) rec.steps = stepsLines.join('\n');
+
+  // メモ：## メモ / ## 気づき / ## 備考
+  const noteLines = [];
+  let inNotes = false;
+  for(const l of lines){
+    if(/^## (メモ|気づき|備考|notes)/i.test(l)){ inNotes = true; continue; }
+    if(inNotes && /^##/.test(l)) break;
+    if(inNotes && l.trim() && !/^---/.test(l)) noteLines.push(l.replace(/^[-*]\s*/,'').replace(/\*\*/g,'').trim());
+  }
+  if(noteLines.length) rec.notes = noteLines.join('\n');
+
+  // 作った日：## 基本情報の中の日付行
+  for(const l of lines){
+    const m = l.match(/仕込み日[：:]\s*(.+)/);
+    if(m){ rec.date = m[1].trim(); break; }
+    const m2 = l.match(/(\d{4}[-/年]\d{1,2}[-/月]\d{1,2})/);
+    if(m2){ rec.date = m2[1]; break; }
+  }
+
+  return rec;
+}
+
+$('fileMdImport').onchange = async e => {
+  const f = e.target.files?.[0]; if(!f) return;
+  try{
+    const text = await f.text();
+    const rec = parseMd(text);
+    if(!rec.title) throw new Error('タイトルが見つかりません');
+    // エディタに流し込んでプレビュー・編集できるようにする
+    openEditor(null);
+    await new Promise(r => setTimeout(r, 50));
+    if(rec.title)       $('fTitle').value       = rec.title;
+    if(rec.ingredients) $('fIngredients').value  = rec.ingredients;
+    if(rec.steps)       $('fSteps').value        = rec.steps;
+    if(rec.notes)       $('fNotes').value        = rec.notes;
+    if(rec.date)        $('fDate').value         = rec.date;
+    toast('MDを読み込みました。内容を確認して保存してください。');
+  }catch(err){
+    toast('MDを読み込めませんでした: ' + err.message);
+  }
   e.target.value = '';
 };
 
