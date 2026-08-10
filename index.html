@@ -799,6 +799,7 @@ async function save(){
     images: draftImages, updated: Date.now()
   };
   await idbPut(rec); recipes = await idbAll();
+  await pushToWorker(recipes);
   $('editor').classList.remove('open'); $('detail').classList.remove('open');
   render(); toast('保存しました');
 }
@@ -1065,6 +1066,7 @@ $('btnDelete').onclick = async () => {
   const r = recipes.find(x => x.id === editingId);
   if(!await confirmBox(`「${r?.title || ''}」を削除します。元に戻せません。`)) return;
   await idbDel(editingId); recipes = await idbAll();
+  await pushToWorker(recipes);
   $('editor').classList.remove('open'); $('detail').classList.remove('open');
   render(); toast('削除しました');
 };
@@ -1131,9 +1133,51 @@ $('workerNote').innerHTML = WORKER
   ? `Worker: <code>${esc(WORKER)}</code> を使用中。URLを入れて取り込むとページを解析します。`
   : `URL取り込みには Cloudflare Worker が必要です。コード冒頭の <code>const WORKER = ''</code> にWorkerのURLを入れてください。未設定でも下の貼り付け方式は動きます。`;
 
+/* ══════════════ Worker同期 ══════════════ */
+async function pushToWorker(recs){
+  if(!WORKER) return;
+  try{
+    await fetch(WORKER + '?key=recipes', {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(recs)
+    });
+  }catch(e){ console.warn('Worker push失敗', e); }
+}
+async function pullFromWorker(){
+  if(!WORKER) return null;
+  try{
+    const r = await fetch(WORKER + '?key=recipes');
+    if(!r.ok) return null;
+    const data = await r.json();
+    return Array.isArray(data) ? data : null;
+  }catch(e){ console.warn('Worker pull失敗', e); return null; }
+}
+
 (async () => {
-  db = await openDB(); recipes = await idbAll();
-  if(!db) toast('この環境では保存が一時的です'); render();
+  db = await openDB();
+  const local = await idbAll();
+  if(WORKER){
+    const remote = await pullFromWorker();
+    if(remote && remote.length > 0){
+      const merged = [...local];
+      for(const r of remote){
+        const i = merged.findIndex(x => x.id === r.id);
+        if(i < 0) merged.push(r);
+        else if((r.updated||0) > (merged[i].updated||0)) merged[i] = r;
+      }
+      for(const r of merged) await idbPut(r);
+      recipes = await idbAll();
+      await pushToWorker(recipes);
+    } else {
+      recipes = local;
+      if(local.length > 0) await pushToWorker(local);
+    }
+  } else {
+    recipes = local;
+  }
+  if(!db) toast('この環境では保存が一時的です');
+  render();
 })();
 </script>
 </body>
