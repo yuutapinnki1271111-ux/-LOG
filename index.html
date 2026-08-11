@@ -151,6 +151,7 @@ h4.sec .en{font-family:'Space Grotesk',sans-serif;font-size:10px;letter-spacing:
 h4.sec .en::before{content:'— '}
 
 .pre{white-space:pre-wrap;word-break:break-word}
+.star-char{font-size:1.5em;color:#c9a227;vertical-align:-3px;line-height:1;text-shadow:0 0 1px #a8801a}
 .links li{list-style:none;margin-bottom:6px;font-size:13.5px;word-break:break-all;padding-left:16px;position:relative}
 .links li::before{content:'↳';position:absolute;left:0;color:var(--ink-soft)}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:9px}
@@ -640,8 +641,36 @@ function idbDel(id){
 let recipes = [], editingId = null, draftImages = [];
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const starify = s => esc(s).replace(/[★☆]/g, m => `<span class="star-char">${m}</span>`);
 const today = () => new Date().toISOString().slice(0,10);
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 2600); }
+
+/* ══════════════ 戻る操作対応（ブラウザバック／スワイプ） ══════════════ */
+let overlayStack = [];
+let suppressPop = false;
+function pushOverlay(name){
+  overlayStack.push(name);
+  history.pushState({logOverlay: name}, '', '');
+}
+function closeOverlay(name){
+  $(name).classList.remove('open');
+  const i = overlayStack.lastIndexOf(name);
+  if(i >= 0){
+    overlayStack.splice(i,1);
+    if(history.state && history.state.logOverlay === name){
+      suppressPop = true;
+      history.back();
+    }
+  }
+}
+window.addEventListener('popstate', () => {
+  if(suppressPop){ suppressPop = false; return; }
+  if(overlayStack.length){
+    const top = overlayStack.pop();
+    $(top).classList.remove('open');
+  }
+});
+
 function confirmBox(msg){
   return new Promise(res => {
     $('modalMsg').textContent = msg; $('modal').classList.add('open');
@@ -738,10 +767,10 @@ function openDetail(id){
     </dl>` : ''}
     ${r.ingredients ? `<h4 class="sec">材料 <span class="en">Ingredients</span></h4><div class="pre">${esc(r.ingredients)}</div>` : ''}
     ${r.steps ? `<h4 class="sec">工程 <span class="en">Method</span></h4><div class="pre">${esc(r.steps)}</div>` : ''}
-    ${r.notes ? `<h4 class="sec">メモ <span class="en">Notes</span></h4><div class="pre">${esc(r.notes)}</div>` : ''}
+    ${r.notes ? `<h4 class="sec">メモ <span class="en">Notes</span></h4><div class="pre">${starify(r.notes)}</div>` : ''}
     ${links.length ? `<h4 class="sec">参考 <span class="en">References</span></h4><ul class="links">${links.map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></li>`).join('')}</ul>` : ''}
     ${r.images?.length ? `<h4 class="sec">写真 <span class="en">Photos</span></h4><div class="gallery">${r.images.map(im => `<figure><img src="${im.data}" alt="">${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}`;
-  $('detail').classList.add('open'); $('detail').scrollTop = 0;
+  $('detail').classList.add('open'); $('detail').scrollTop = 0; pushOverlay('detail');
 }
 
 /* ══════════════ フォーム ══════════════ */
@@ -781,7 +810,7 @@ function openEditor(id){
   (ls.length ? ls : ['']).forEach(linkRow);
   draftImages = r?.images ? JSON.parse(JSON.stringify(r.images)) : [];
   drawImages();
-  $('editor').classList.add('open'); $('editor').scrollTop = 0;
+  $('editor').classList.add('open'); $('editor').scrollTop = 0; pushOverlay('editor');
 }
 async function save(){
   const title = $('fTitle').value.trim();
@@ -800,7 +829,7 @@ async function save(){
   };
   await idbPut(rec); recipes = await idbAll();
   await pushToWorker(recipes);
-  $('editor').classList.remove('open'); $('detail').classList.remove('open');
+  closeOverlay('editor'); closeOverlay('detail');
   render(); toast('保存しました');
 }
 
@@ -923,7 +952,7 @@ async function applyParsed(){
       if(r.ok){ const blob = await r.blob(); if(blob.type.startsWith('image/')){ const data = await shrinkBlob(blob); if(data){ draftImages.push({data, caption:'出典サイトより'}); drawImages(); } } }
     }catch{}
   }
-  $('fetcher').classList.remove('open'); toast('フォームに反映しました');
+  closeOverlay('fetcher'); toast('フォームに反映しました');
 }
 $('btnFetch').onclick = async () => {
   const url = $('fetchUrl').value.trim();
@@ -943,7 +972,7 @@ $('btnParseHtml').onclick = () => {
   if(!html){ toast('ページのソースを貼り付けてください'); return; }
   showPreview(parseRecipeFromHtml(html), $('fetchUrl').value.trim());
 };
-$('btnOpenFetch').onclick = () => { $('fetchPreview').innerHTML = ''; pendingParsed = null; $('fetcher').classList.add('open'); $('fetcher').scrollTop = 0; };
+$('btnOpenFetch').onclick = () => { $('fetchPreview').innerHTML = ''; pendingParsed = null; $('fetcher').classList.add('open'); $('fetcher').scrollTop = 0; pushOverlay('fetcher'); };
 
 /* ══════════════ 書き出し / 読み込み ══════════════ */
 $('btnExport').onclick = () => {
@@ -1006,7 +1035,7 @@ function parseMd(text){
   for(const l of lines){
     if(/^## (作り方|手順|レシピ|工程)/.test(l)){ inSteps = true; continue; }
     if(inSteps && /^##/.test(l)) break;
-    if(inSteps && /^\d+[\.．]/.test(l)) stepsLines.push(l.trim());
+    if(inSteps && /^(\d+[\.．]|[①-⑳])/.test(l)) stepsLines.push(l.trim());
     if(inSteps && /^[-*]/.test(l)) stepsLines.push(l.replace(/^[-*]\s*/,'').trim());
   }
   if(stepsLines.length) rec.steps = stepsLines.join('\n');
@@ -1060,14 +1089,14 @@ $('fab').onclick = () => openEditor(null);
 $('btnEdit').onclick = () => openEditor(editingId);
 $('btnSave').onclick = save;
 $('btnAddLink').onclick = () => linkRow();
-document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => $(b.dataset.close).classList.remove('open'); });
+document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => closeOverlay(b.dataset.close); });
 $('btnDelete').onclick = async () => {
   if(!editingId) return;
   const r = recipes.find(x => x.id === editingId);
   if(!await confirmBox(`「${r?.title || ''}」を削除します。元に戻せません。`)) return;
   await idbDel(editingId); recipes = await idbAll();
   await pushToWorker(recipes);
-  $('editor').classList.remove('open'); $('detail').classList.remove('open');
+  closeOverlay('editor'); closeOverlay('detail');
   render(); toast('削除しました');
 };
 
