@@ -270,6 +270,11 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 
 @media(min-width:640px){.full-logo{height:46px}main{padding-top:24px}}
 @media (prefers-reduced-motion: reduce){.card,.btn,.sheet{animation:none!important;transition:none!important}}
+
+/* MD取り込み：ドロップ表示 */
+.dropzone{position:fixed;inset:0;z-index:250;background:rgba(35,32,27,.55);display:none;align-items:center;justify-content:center;pointer-events:none}
+.dropzone.on{display:flex}
+.dropzone div{border:2px dashed var(--paper);color:var(--paper);border-radius:18px;padding:34px 40px;font-size:16px;text-align:center;line-height:1.7}
 </style>
 </head>
 <body>
@@ -293,7 +298,8 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
     <div class="cap">データ</div>
     <button id="btnExport"><span class="ico">↓</span>書き出し（JSON）</button>
     <label><span class="ico">↑</span>読み込み（JSON）<input type="file" id="fileImport" accept="application/json" hidden></label>
-    <label><span class="ico">↑</span>MDから登録<input type="file" id="fileMdImport" accept=".md,text/markdown,text/plain" hidden></label>
+    <label><span class="ico">↑</span>MDファイルから登録<input type="file" id="fileMdImport" accept=".md,text/markdown,text/plain" hidden></label>
+    <button id="btnMdPasteMenu"><span class="ico">📋</span>MDを貼り付けて登録</button>
     <p class="sub">記録はこの端末のブラウザ内に保存されます。機種変更や履歴削除に備えて、ときどき書き出しておくと安全です。</p>
   </div>
 
@@ -337,6 +343,7 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
   <div class="sheet-body">
 
     <button class="btn ghost" id="btnOpenFetch" style="width:100%;padding:12px;margin-bottom:4px">🔗 リンクからレシピを取り込む</button>
+    <button class="btn ghost" id="btnOpenMdPaste" style="width:100%;padding:12px;margin-bottom:4px">📋 MD（Claudeのコピー）を貼り付けて反映</button>
 
     <label class="f">
       <span class="lb">料理名</span>
@@ -430,6 +437,23 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
     <div id="fetchPreview"></div>
   </div>
 </section>
+
+<section class="sheet z2" id="mdpaste">
+  <div class="sheet-top">
+    <button class="btn ghost" data-close="mdpaste">✕ 閉じる</button>
+    <span class="ttl">MD</span>
+  </div>
+  <div class="sheet-body">
+    <label class="f" style="margin-top:0">
+      <span class="lb">MDの中身を貼り付け <span class="hint">Claudeのファイル右上「コピー」の内容をそのまま。.mdファイルを画面にドラッグしてもOK</span></span>
+      <textarea id="mdPasteText" style="min-height:260px" placeholder="# 料理名&#10;&#10;ジャンル: 料理&#10;国/地域: 日本&#10;作った日: 2026-12-10&#10;&#10;## 材料&#10;- ...&#10;&#10;## 工程&#10;1. ...&#10;&#10;## メモ&#10;..."></textarea>
+    </label>
+    <button class="btn ghost" id="btnMdClip" style="width:100%;padding:12px;margin-top:10px">クリップボードから読み込む</button>
+    <button class="btn solid" id="btnMdApply" style="width:100%;padding:13px;margin-top:10px">フォームに反映する</button>
+  </div>
+</section>
+
+<div class="dropzone" id="dropzone"><div>ここにドロップで登録<br><small>.md ファイル / テキスト</small></div></div>
 
 <div class="modal" id="modal">
   <div class="modal-box">
@@ -864,8 +888,10 @@ $('fileImg').addEventListener('change', async e => {
   ta.addEventListener('dragover', e => { e.preventDefault(); ta.classList.add('dragover'); });
   ta.addEventListener('dragleave', () => ta.classList.remove('dragover'));
   ta.addEventListener('drop', e => {
+    ta.classList.remove('dragover');
     const text = e.dataTransfer?.getData('text/plain'); if(!text) return;
-    e.preventDefault(); ta.classList.remove('dragover');
+    if(e.dataTransfer.files?.length || looksLikeRecipeMd(text)) return;   // レシピMDは全体取り込みへ
+    e.preventDefault();
     ta.value = ta.value ? ta.value.replace(/\s*$/,'') + '\n\n' + text : text;
     toast('貼り付けました');
   });
@@ -993,94 +1019,214 @@ $('fileImport').onchange = async e => {
 };
 
 /* ══════════════ MDインポート ══════════════ */
+/* 国名・ジャンルの読み替え */
+const COUNTRY_ALIAS = {
+  '沖縄':'jp','和':'jp','日本':'jp','ジャパン':'jp',
+  'アメリカ':'us','米国':'us','ハワイ':'us','テックスメックス':'us',
+  'イギリス':'gb','英国':'gb','中華':'cn','韓':'kr','台湾':'tw','タイ':'th','インド':'in'
+};
+function guessCountry(v){
+  v = (v || '').trim(); if(!v) return null;
+  for(const [k, name] of COUNTRIES){ if(k && (v === name || v.includes(name))) return k; }
+  for(const [w, k] of Object.entries(COUNTRY_ALIAS)){ if(v.includes(w)) return k; }
+  return '';
+}
+function guessGenre(v){
+  v = (v || '').trim(); if(!v) return null;
+  for(const [k, name] of GENRES){ if(v === name || v === k) return k; }
+  if(/ドリンク|お酒|酒|カクテル|飲|drink/i.test(v)) return 'drink';
+  if(/菓子|デザート|スイーツ|おやつ|sweets/i.test(v)) return 'sweets';
+  if(/パン|bread/i.test(v)) return 'bread';
+  if(/仕込|保存|作り置|常備|ソース|タレ|prep/i.test(v)) return 'prep';
+  if(/料理|おかず|主菜|副菜|麺|パスタ|ご飯|丼|弁当|dish/i.test(v)) return 'dish';
+  return 'other';
+}
+function normDate(v){
+  const m = (v || '').match(/(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/);
+  return m ? `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}` : '';
+}
+
+/* ══════════════ MDインポート ══════════════
+   受け付ける形：
+   ・Claudeが作るMD（# 料理名 / ジャンル: / 国/地域: / 作った日: / ## 材料 / ## 工程 / ## メモ）
+   ・材料が表（| 材料 | 分量 |）でも、「- 」なしの行でもOK
+   ・プレビュー画面からコピーした装飾なしテキスト（見出しが「材料」「工程」だけの行）にも対応
+   ・メモ内のURL / [文字](URL) は「参考リンク」にも入れる */
 function parseMd(text){
+  text = String(text || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
   const lines = text.split('\n');
-  const rec = {id: crypto.randomUUID(), created: Date.now(), updated: Date.now()};
+  const rec = {};
+  const SEC = {
+    ingredients: /^(材料|食材|材料と分量|ingredients)/i,
+    steps: /^(作り方|工程|手順|レシピ|steps|method)/i,
+    notes: /^(メモ|気づき|備考|ポイント|コツ|notes?)/i
+  };
+  const META = /^\s*(?:[-*]\s*)?(?:\*\*)?(ジャンル|国\s*[/／・]\s*地域|国・地域|国|地域|作った日|仕込み日|日付)(?:\*\*)?\s*[:：]/;
 
-  // タイトル（# 行）
-  const titleLine = lines.find(l => /^# /.test(l));
-  if(titleLine) rec.title = titleLine.replace(/^# /, '').trim();
+  // メタ情報（1行にまとめて書かれていても拾う）
+  const metaOf = (label) => {
+    const re = new RegExp('(?:' + label + ')\\s*[:：]\\s*(.+?)(?=\\s+(?:ジャンル|国\\s*[/／・]\\s*地域|国・地域|作った日|仕込み日)\\s*[:：]|$)');
+    for(const l of lines){ const m = l.replace(/\*\*/g,'').match(re); if(m) return m[1].trim(); }
+    return '';
+  };
+  const g = metaOf('ジャンル');                     if(g)  rec.genre = guessGenre(g);
+  const c = metaOf('国\\s*[/／・]\\s*地域|国・地域|国'); if(c){ const k = guessCountry(c); if(k !== null) rec.country = k; }
+  const d = normDate(metaOf('作った日|仕込み日|日付'));  if(d)  rec.date = d;
 
-  // 材料：テーブル行を抽出
-  const ingrLines = [];
-  let inTable = false;
-  for(const l of lines){
-    if(/^\|[-| ]+\|/.test(l)){ inTable = true; continue; } // セパレータ行
-    if(inTable && /^\|/.test(l)){
-      const cols = l.split('|').map(c=>c.trim()).filter(Boolean);
-      if(cols.length >= 2 && cols[0] !== '材料' && cols[0] !== '---'){
-        const item = cols[0];
-        const qty  = cols[1] || '';
-        const note = cols[2] || '';
-        ingrLines.push(note ? `${item} ${qty}（${note}）` : `${item} ${qty}`);
-      }
-    } else if(inTable && l.trim() === ''){
-      inTable = false;
+  // セクションに振り分け
+  const isHeading = l => /^#{1,6}\s/.test(l);
+  const plainHead = l => { const t = l.trim().replace(/^#{1,6}\s*/,'').replace(/[*_【】\[\]]/g,'').replace(/[:：]$/,'').trim(); return t; };
+  const buckets = {ingredients:[], steps:[], notes:[], head:[]};
+  let cur = 'head';
+  for(const raw of lines){
+    const l = raw.replace(/\s+$/,'');
+    const t = l.trim();
+    if(/^#\s/.test(l) && !rec.title){ rec.title = t.replace(/^#\s*/,'').trim(); continue; }
+    const asHead = isHeading(l) || (t.length <= 12 && Object.values(SEC).some(re => re.test(plainHead(t))) && !/^[-*\d①-⑳]/.test(t));
+    if(asHead){
+      const h = plainHead(t);
+      const hit = Object.entries(SEC).find(([, re]) => re.test(h));
+      cur = hit ? hit[0] : (isHeading(l) ? 'other' : cur);
+      continue;
+    }
+    if(META.test(l) && cur === 'head') continue;
+    if(cur in buckets) buckets[cur].push(l);
+  }
+  // タイトルがない（装飾なしコピー）→ 最初の意味のある行
+  if(!rec.title){
+    const first = buckets.head.find(l => l.trim() && !META.test(l) && !/^(ジャンル|国|作った日)/.test(l.trim()));
+    if(first) rec.title = first.trim().replace(/^#+\s*/,'');
+  }
+
+  // 材料
+  const ingr = [];
+  for(const l of buckets.ingredients){
+    const t = l.trim();
+    if(!t || /^\|?\s*:?-{2,}/.test(t)) continue;           // 空行・表の区切り
+    if(/^\|/.test(t)){
+      const cols = t.split('|').map(x => x.trim()).filter(Boolean);
+      if(!cols.length || /^(材料|食材)$/.test(cols[0])) continue;
+      const [item, qty = '', note = ''] = cols;
+      ingr.push(note ? `${item} ${qty}（${note}）` : `${item} ${qty}`.trim());
+    } else {
+      ingr.push(t.replace(/^[-*・•]\s*/, '').replace(/\*\*/g,''));
     }
   }
-  // テーブル以外の箇条書き材料（テーブルがない場合のフォールバック）
-  if(!ingrLines.length){
-    let inIngr = false;
-    for(const l of lines){
-      if(/^## (材料|食材)/.test(l)){ inIngr = true; continue; }
-      if(inIngr && /^##/.test(l)) break;
-      if(inIngr && /^[-*]/.test(l)) ingrLines.push(l.replace(/^[-*]\s*/,'').trim());
-    }
-  }
-  if(ingrLines.length) rec.ingredients = ingrLines.join('\n');
+  if(ingr.length) rec.ingredients = ingr.join('\n');
 
-  // 作り方：番号リスト or ## 作り方セクション
-  const stepsLines = [];
-  let inSteps = false;
-  for(const l of lines){
-    if(/^## (作り方|手順|レシピ|工程)/.test(l)){ inSteps = true; continue; }
-    if(inSteps && /^##/.test(l)) break;
-    if(inSteps && /^(\d+[\.．]|[①-⑳])/.test(l)) stepsLines.push(l.trim());
-    if(inSteps && /^[-*]/.test(l)) stepsLines.push(l.replace(/^[-*]\s*/,'').trim());
+  // 工程（番号をそろえる）
+  const steps = [];
+  for(const l of buckets.steps){
+    let t = l.trim(); if(!t) continue;
+    t = t.replace(/\*\*/g,'');
+    const m = t.match(/^(?:(\d+)\s*[\.．、)）]|([①-⑳]))\s*(.*)$/);
+    if(m) steps.push(m[3]);
+    else if(/^[-*・•]\s*/.test(t)) steps.push(t.replace(/^[-*・•]\s*/,''));
+    else steps.push(t);   // 番号なしの行（プレビューからのコピー）は1行＝1工程
   }
-  if(stepsLines.length) rec.steps = stepsLines.join('\n');
+  if(steps.length) rec.steps = steps.map((t,i) => `${i+1}. ${t}`).join('\n');
 
-  // メモ：## メモ / ## 気づき / ## 備考
-  const noteLines = [];
-  let inNotes = false;
-  for(const l of lines){
-    if(/^## (メモ|気づき|備考|notes)/i.test(l)){ inNotes = true; continue; }
-    if(inNotes && /^##/.test(l)) break;
-    if(inNotes && l.trim() && !/^---/.test(l)) noteLines.push(l.replace(/^[-*]\s*/,'').replace(/\*\*/g,'').trim());
-  }
-  if(noteLines.length) rec.notes = noteLines.join('\n');
-
-  // 作った日：## 基本情報の中の日付行
-  for(const l of lines){
-    const m = l.match(/仕込み日[：:]\s*(.+)/);
-    if(m){ rec.date = m[1].trim(); break; }
-    const m2 = l.match(/(\d{4}[-/年]\d{1,2}[-/月]\d{1,2})/);
-    if(m2){ rec.date = m2[1]; break; }
-  }
+  // メモ ＋ リンク抽出
+  const links = [];
+  const noteTxt = buckets.notes.map(l => l.trim()).filter(t => t && !/^-{3,}$/.test(t))
+    .map(t => t.replace(/^[-*・•]\s*/,'').replace(/\*\*/g,''))
+    .join('\n')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => { links.push(url); return `${label}（${url}）`; });
+  (noteTxt.match(/https?:\/\/[^\s）)」』]+/g) || []).forEach(u => { if(!links.includes(u)) links.push(u); });
+  if(noteTxt) rec.notes = noteTxt;
+  if(links.length) rec.links = links;
 
   return rec;
 }
 
+/* パース結果を新規フォームへ流し込む */
+async function importMdText(text, {intoOpenEditor = false} = {}){
+  const rec = parseMd(text);
+  if(!rec.title && !rec.ingredients && !rec.steps){ toast('レシピとして読み取れませんでした'); return false; }
+  if(!intoOpenEditor || !$('editor').classList.contains('open')){
+    openEditor(null);
+    await new Promise(r => setTimeout(r, 30));
+  }
+  if(rec.title)       $('fTitle').value       = rec.title;
+  if(rec.genre)       $('fGenre').value       = rec.genre;
+  if(rec.country != null && rec.country !== undefined) $('fCountry').value = rec.country;
+  if(rec.date)        $('fDate').value        = rec.date;
+  if(rec.ingredients) $('fIngredients').value = rec.ingredients;
+  if(rec.steps)       $('fSteps').value       = rec.steps;
+  if(rec.notes)       $('fNotes').value       = rec.notes;
+  if(rec.links?.length){
+    const have = [...$('linkRows').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
+    $('linkRows').innerHTML = '';
+    [...new Set([...have, ...rec.links])].forEach(linkRow);
+  }
+  toast(`「${rec.title || '無題'}」を読み込みました。確認して保存してください`);
+  return true;
+}
+const looksLikeRecipeMd = t => /^#\s+\S/m.test(t) && /(^|\n)\s*#{0,6}\s*(材料|食材|工程|作り方|手順)/.test(t);
+
+/* ① ファイル選択 */
 $('fileMdImport').onchange = async e => {
   const f = e.target.files?.[0]; if(!f) return;
-  try{
-    const text = await f.text();
-    const rec = parseMd(text);
-    if(!rec.title) throw new Error('タイトルが見つかりません');
-    // エディタに流し込んでプレビュー・編集できるようにする
-    openEditor(null);
-    await new Promise(r => setTimeout(r, 50));
-    if(rec.title)       $('fTitle').value       = rec.title;
-    if(rec.ingredients) $('fIngredients').value  = rec.ingredients;
-    if(rec.steps)       $('fSteps').value        = rec.steps;
-    if(rec.notes)       $('fNotes').value        = rec.notes;
-    if(rec.date)        $('fDate').value         = rec.date;
-    toast('MDを読み込みました。内容を確認して保存してください。');
-  }catch(err){
-    toast('MDを読み込めませんでした: ' + err.message);
-  }
+  try{ await importMdText(await f.text()); }
+  catch(err){ toast('MDを読み込めませんでした: ' + err.message); }
   e.target.value = '';
 };
+
+/* ② 貼り付けシート */
+function openMdPaste(){
+  $('mdPasteText').value = '';
+  $('mdpaste').classList.add('open'); $('mdpaste').scrollTop = 0; pushOverlay('mdpaste');
+  setTimeout(() => $('mdPasteText').focus(), 60);
+}
+$('btnMdPasteMenu').onclick = () => { $('menu').classList.remove('open'); openMdPaste(); };
+$('btnOpenMdPaste').onclick = openMdPaste;
+$('btnMdClip').onclick = async () => {
+  try{ $('mdPasteText').value = await navigator.clipboard.readText(); toast('クリップボードを読み込みました'); }
+  catch{ toast('読み込めませんでした。欄を長押しして「ペースト」してください'); }
+};
+$('btnMdApply').onclick = async () => {
+  const t = $('mdPasteText').value.trim();
+  if(!t){ toast('MDを貼り付けてください'); return; }
+  const editorOpen = $('editor').classList.contains('open');
+  closeOverlay('mdpaste');
+  await importMdText(t, {intoOpenEditor: editorOpen});
+};
+
+/* ③ どこでも貼り付け（入力欄の外で Ctrl/⌘+V、または料理名欄にMDを丸ごと貼った時） */
+document.addEventListener('paste', async e => {
+  const t = e.clipboardData?.getData('text/plain') || '';
+  if(!looksLikeRecipeMd(t)) return;
+  const el = document.activeElement;
+  const typing = el && /^(INPUT|TEXTAREA)$/.test(el.tagName);
+  if(typing && el.id === 'mdPasteText') return;                 // 貼り付けシートは普通に貼る
+  if(typing && el.closest('#editor')){                          // 編集フォーム内 → 各欄に振り分け
+    e.preventDefault(); await importMdText(t, {intoOpenEditor: true}); return;
+  }
+  if(typing) return;
+  e.preventDefault(); await importMdText(t);
+});
+
+/* ④ ドラッグ＆ドロップ（.md / .txt ファイル、選択テキスト） */
+(() => {
+  const dz = $('dropzone'); let depth = 0;
+  const hasPayload = e => [...(e.dataTransfer?.types || [])].some(x => x === 'Files' || x === 'text/plain');
+  window.addEventListener('dragenter', e => { if(!hasPayload(e)) return; e.preventDefault(); depth++; dz.classList.add('on'); });
+  window.addEventListener('dragover',  e => { if(!hasPayload(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  window.addEventListener('dragleave', e => { if(--depth <= 0){ depth = 0; dz.classList.remove('on'); } });
+  window.addEventListener('drop', async e => {
+    depth = 0; dz.classList.remove('on');
+    if(e.defaultPrevented) return;
+    const dt = e.dataTransfer; if(!dt) return;
+    const file = [...(dt.files || [])].find(f => /\.(md|markdown|txt)$/i.test(f.name) || /^text\//.test(f.type));
+    if(dt.files?.length && !file){
+      e.preventDefault(); toast('.md か .txt のファイルをドロップしてください'); return;
+    }
+    e.preventDefault();
+    const text = file ? await file.text() : dt.getData('text/plain');
+    if(!text.trim()) return;
+    await importMdText(text, {intoOpenEditor: $('editor').classList.contains('open')});
+  });
+})();
 
 /* ══════════════ イベント ══════════════ */
 $('q').addEventListener('input', render);
