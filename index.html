@@ -642,7 +642,7 @@ const COUNTRIES = [
   ['lb','レバノン'],['gb','イギリス'],['de','ドイツ'],['ru','ロシア'],
   ['id','インドネシア'],['my','マレーシア'],['ph','フィリピン'],['et','エチオピア'],
   ['pt','ポルトガル'],['tw','台湾'],['ar','アルゼンチン'],['il','イスラエル'],
-  ['','無国籍 / その他']
+  ['xx','無国籍 / その他']
 ];
 const NAME_OF = Object.fromEntries(COUNTRIES);
 /* ══════════════ 保存層 ══════════════ */
@@ -717,6 +717,17 @@ function confirmBox(msg){
     const done = v => { $('modal').classList.remove('open'); res(v); };
     $('modalYes').onclick = () => done(true); $('modalNo').onclick = () => done(false);
   });
+}
+
+/* 参考リンクの表示名（長いURLを見やすく） */
+function linkLabel(u){
+  let h = ''; try{ h = new URL(u).hostname.replace(/^www\./,''); }catch{ return u; }
+  if(/(^|\.)google\.[a-z.]+$/.test(h) && /\/maps/.test(u) || /^maps\.app\.goo\.gl$|^goo\.gl$/.test(h)) return '📍 Googleマップで開く';
+  if(/youtube\.com$|youtu\.be$/.test(h)) return '▶ YouTube';
+  if(/instagram\.com$/.test(h)) return '📷 Instagram';
+  if(/^(x|twitter)\.com$/.test(h)) return '𝕏 ポスト';
+  if(/tabelog\.com$/.test(h)) return '🍴 食べログ';
+  return u;
 }
 
 /* ══════════════ 検索・一覧 ══════════════ */
@@ -821,7 +832,7 @@ function openDetail(id){
     ${r.ingredients ? `<h4 class="sec">材料 <span class="en">Ingredients</span></h4><div class="pre">${esc(r.ingredients)}</div>` : ''}
     ${r.steps ? `<h4 class="sec">工程 <span class="en">Method</span></h4><div class="pre">${esc(r.steps)}</div>` : ''}
     ${r.notes ? `<h4 class="sec">メモ <span class="en">Notes</span></h4><div class="pre">${starify(r.notes)}</div>` : ''}
-    ${links.length ? `<h4 class="sec">参考 <span class="en">References</span></h4><ul class="links">${links.map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></li>`).join('')}</ul>` : ''}
+    ${links.length ? `<h4 class="sec">参考 <span class="en">References</span></h4><ul class="links">${links.map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(linkLabel(u))}</a></li>`).join('')}</ul>` : ''}
     ${r.images?.length ? `<h4 class="sec">写真 <span class="en">Photos</span></h4><div class="gallery">${r.images.map(im => `<figure><img src="${im.data}" alt="">${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}`;
   $('detail').classList.add('open'); $('detail').scrollTop = 0; pushOverlay('detail');
 }
@@ -849,11 +860,11 @@ function openEditor(id){
   $('editorTtl').textContent = r ? 'Edit' : 'New';
   $('btnDelete').style.display = r ? 'block' : 'none';
   $('fTitle').value = r?.title || '';
-  $('fGenre').value = r?.genre ?? 'dish';
+  $('fGenre').value = r?.genre ?? '';
   $('fBrand').value = r?.brand || '';
   $('fPlace').value = r?.place || '';
   $('fInsta').value = r?.insta || '';
-  $('fCountry').value = r?.country ?? 'mx';
+  $('fCountry').value = r?.country ?? '';
   $('fDate').value = r?.date || today();
   $('fIngredients').value = r?.ingredients || '';
   $('fSteps').value = r?.steps || '';
@@ -1058,7 +1069,7 @@ function guessCountry(v){
   v = (v || '').trim(); if(!v) return null;
   for(const [k, name] of COUNTRIES){ if(k && (v === name || v.includes(name))) return k; }
   for(const [w, k] of Object.entries(COUNTRY_ALIAS)){ if(v.includes(w)) return k; }
-  return '';
+  return 'xx';
 }
 function guessGenre(v){
   v = (v || '').trim(); if(!v) return null;
@@ -1301,8 +1312,8 @@ const EMPTY_ICONS = [
 $('emptyIcon').innerHTML = EMPTY_ICONS[Math.floor(Math.random() * EMPTY_ICONS.length)];
 
 document.title = `${SITE_NAME} — 料理記録`;
-COUNTRIES.forEach(([code,name]) => { const o = document.createElement('option'); o.value = code; o.textContent = name; $('fCountry').appendChild(o); });
-GENRES.forEach(([key,label]) => { const o = document.createElement('option'); o.value = key; o.textContent = label; $('fGenre').appendChild(o); });
+[['','— 未選択 —']].concat(COUNTRIES).forEach(([code,name]) => { const o = document.createElement('option'); o.value = code; o.textContent = name; $('fCountry').appendChild(o); });
+[['','— 未選択 —']].concat(GENRES).forEach(([key,label]) => { const o = document.createElement('option'); o.value = key; o.textContent = label; $('fGenre').appendChild(o); });
 
 const menu = $('menu');
 $('btnMenu').onclick = e => { e.stopPropagation(); menu.classList.toggle('open'); };
