@@ -275,6 +275,17 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 .dropzone{position:fixed;inset:0;z-index:250;background:rgba(35,32,27,.55);display:none;align-items:center;justify-content:center;pointer-events:none}
 .dropzone.on{display:flex}
 .dropzone div{border:2px dashed var(--paper);color:var(--paper);border-radius:18px;padding:34px 40px;font-size:16px;text-align:center;line-height:1.7}
+
+/* 記録するボタンの選択メニュー */
+.fabmenu{position:fixed;right:20px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:61;
+  background:var(--paper);border-radius:16px;box-shadow:0 8px 28px rgba(35,32,27,.28);padding:6px;
+  display:none;flex-direction:column;min-width:236px}
+.fabmenu.open{display:flex}
+.fabmenu button,.fabmenu label{display:flex;align-items:center;gap:12px;padding:13px 14px;border-radius:11px;
+  font-size:14px;color:var(--ink);text-align:left;cursor:pointer;background:none;border:0}
+.fabmenu button:hover,.fabmenu label:hover{background:rgba(35,32,27,.06)}
+.fabmenu .ico{width:22px;text-align:center;font-size:17px}
+.fabmenu small{display:block;font-size:11px;opacity:.6;margin-top:2px}
 </style>
 </head>
 <body>
@@ -324,6 +335,11 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 </main>
 
 <button class="fab" id="fab" aria-label="レシピを追加"><span class="plus">＋</span>記録する</button>
+<div class="fabmenu" id="fabmenu">
+  <button id="fabManual"><span class="ico">✎</span><span>手入力で記録<small>空のフォームから</small></span></button>
+  <button id="fabMdPaste"><span class="ico">📋</span><span>MDを貼り付けて記録<small>Claudeの「コピー」をそのまま</small></span></button>
+  <label><span class="ico">📄</span><span>MDファイルを選んで記録<small>.md / .txt</small></span><input type="file" id="fabMdFile" accept=".md,text/markdown,text/plain" hidden></label>
+</div>
 
 <section class="sheet" id="detail">
   <div class="sheet-top">
@@ -1231,7 +1247,18 @@ document.addEventListener('paste', async e => {
 /* ══════════════ イベント ══════════════ */
 $('q').addEventListener('input', render);
 $('clearq').onclick = () => { $('q').value=''; render(); $('q').focus(); };
-$('fab').onclick = () => openEditor(null);
+/* 記録する → 手入力 / MD貼り付け / MDファイル を選ぶ */
+const fabmenu = $('fabmenu');
+$('fab').onclick = e => { e.stopPropagation(); fabmenu.classList.toggle('open'); };
+document.addEventListener('click', e => { if(fabmenu.classList.contains('open') && !fabmenu.contains(e.target)) fabmenu.classList.remove('open'); });
+$('fabManual').onclick = () => { fabmenu.classList.remove('open'); openEditor(null); };
+$('fabMdPaste').onclick = () => { fabmenu.classList.remove('open'); openMdPaste(); };
+$('fabMdFile').onchange = async e => {
+  fabmenu.classList.remove('open');
+  const f = e.target.files?.[0]; if(!f) return;
+  try{ await importMdText(await f.text()); } catch(err){ toast('MDを読み込めませんでした: ' + err.message); }
+  e.target.value = '';
+};
 $('btnEdit').onclick = () => openEditor(editingId);
 $('btnSave').onclick = save;
 $('btnAddLink').onclick = () => linkRow();
