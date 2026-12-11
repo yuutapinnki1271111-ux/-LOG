@@ -301,8 +301,7 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 .glist li.zero .pick{color:var(--ink-soft)}
 .glist li .rm{border:0;background:none;color:var(--ink-soft);font-size:14px;padding:10px 8px}
 .glist .tag{font-size:10px;border:1px solid var(--line);border-radius:3px;padding:1px 5px;margin-left:8px;color:var(--ink-soft);font-weight:400}
-.gadd{display:flex;gap:8px;margin-top:18px}
-.gadd input{flex:1}
+.gaddrow{display:block;width:100%;text-align:left;padding:15px 6px;font-size:14px;color:var(--ink-soft);background:none;border:0;border-bottom:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -493,11 +492,7 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
   </div>
   <div class="sheet-body">
     <ul class="glist" id="glist"></ul>
-    <div class="gadd">
-      <input type="text" id="gNew" placeholder="新しいジャンル（例: 焼肉 / イタリアン / カフェ）">
-      <button class="btn solid" id="gAddBtn">追加</button>
-    </div>
-    <p class="note" style="font-size:11.5px;color:var(--ink-soft);margin-top:10px">自分で足したジャンルには「追加」の印が付きます。使っている記録がないジャンルは ✕ で消せます。</p>
+    <button class="gaddrow" id="gAddBtn">＋ ジャンルを追加</button>
   </div>
 </section>
 
@@ -881,11 +876,11 @@ function openGenreSheet(){
   $('genresheet').classList.add('open'); $('genresheet').scrollTop = 0; pushOverlay('genresheet');
 }
 $('gAddBtn').onclick = () => {
-  const key = addCustomGenre($('gNew').value);
-  if(!key){ toast('名前を入力してください'); return; }
-  $('gNew').value = ''; drawGenreList(); toast(`ジャンル「${key}」を追加しました`);
+  const name = prompt('新しいジャンルの名前（例: 焼肉 / イタリアン / カフェ）');
+  const key = addCustomGenre(name);
+  if(!key) return;
+  drawGenreList(); toast(`ジャンル「${key}」を追加しました`);
 };
-$('gNew').addEventListener('keydown', e => { if(e.key === 'Enter') $('gAddBtn').click(); });
 function render(){
   const q = $('q').value.trim();
   $('searchwrap').classList.toggle('has', !!q);
