@@ -275,6 +275,17 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 .dropzone{position:fixed;inset:0;z-index:250;background:rgba(35,32,27,.55);display:none;align-items:center;justify-content:center;pointer-events:none}
 .dropzone.on{display:flex}
 .dropzone div{border:2px dashed var(--paper);color:var(--paper);border-radius:18px;padding:34px 40px;font-size:16px;text-align:center;line-height:1.7}
+
+/* 記録するボタンの選択メニュー */
+.fabmenu{position:fixed;right:20px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:61;
+  background:var(--paper);border-radius:16px;box-shadow:0 8px 28px rgba(35,32,27,.28);padding:6px;
+  display:none;flex-direction:column;min-width:236px}
+.fabmenu.open{display:flex}
+.fabmenu button,.fabmenu label{display:flex;align-items:center;gap:12px;padding:13px 14px;border-radius:11px;
+  font-size:14px;color:var(--ink);text-align:left;cursor:pointer;background:none;border:0}
+.fabmenu button:hover,.fabmenu label:hover{background:rgba(35,32,27,.06)}
+.fabmenu .ico{width:22px;text-align:center;font-size:17px}
+.fabmenu small{display:block;font-size:11px;opacity:.6;margin-top:2px}
 </style>
 </head>
 <body>
@@ -324,6 +335,11 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 </main>
 
 <button class="fab" id="fab" aria-label="レシピを追加"><span class="plus">＋</span>記録する</button>
+<div class="fabmenu" id="fabmenu">
+  <button id="fabManual"><span class="ico">✎</span><span>手入力で記録<small>空のフォームから</small></span></button>
+  <button id="fabMdPaste"><span class="ico">📋</span><span>MDを貼り付けて記録<small>Claudeの「コピー」をそのまま</small></span></button>
+  <label><span class="ico">📄</span><span>MDファイルを選んで記録<small>.md / .txt</small></span><input type="file" id="fabMdFile" accept=".md,text/markdown,text/plain" hidden></label>
+</div>
 
 <section class="sheet" id="detail">
   <div class="sheet-top">
@@ -626,7 +642,7 @@ const COUNTRIES = [
   ['lb','レバノン'],['gb','イギリス'],['de','ドイツ'],['ru','ロシア'],
   ['id','インドネシア'],['my','マレーシア'],['ph','フィリピン'],['et','エチオピア'],
   ['pt','ポルトガル'],['tw','台湾'],['ar','アルゼンチン'],['il','イスラエル'],
-  ['','無国籍 / その他']
+  ['xx','無国籍 / その他']
 ];
 const NAME_OF = Object.fromEntries(COUNTRIES);
 /* ══════════════ 保存層 ══════════════ */
@@ -703,10 +719,33 @@ function confirmBox(msg){
   });
 }
 
+/* 参考リンクの表示名（長いURLを見やすく） */
+function linkLabel(u){
+  let h = ''; try{ h = new URL(u).hostname.replace(/^www\./,''); }catch{ return u; }
+  if(/(^|\.)google\.[a-z.]+$/.test(h) && /\/maps/.test(u) || /^maps\.app\.goo\.gl$|^goo\.gl$/.test(h)) return '📍 Googleマップで開く';
+  if(/youtube\.com$|youtu\.be$/.test(h)) return '▶ YouTube';
+  if(/instagram\.com$/.test(h)) return '📷 Instagram';
+  if(/^(x|twitter)\.com$/.test(h)) return '𝕏 ポスト';
+  if(/tabelog\.com$/.test(h)) return '🍴 食べログ';
+  return u;
+}
+
 /* ══════════════ 検索・一覧 ══════════════ */
+/* ひらがな・カタカナ、全角・半角、大文字・小文字を区別せずに検索する */
+const toHira = s => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+const normSearch = s => toHira(String(s ?? '').normalize('NFKC').toLowerCase());
+function kanaPattern(word){
+  // 1文字ずつ「ひらがな or カタカナ」どちらにも当たる正規表現にする（ハイライト用）
+  return [...word].map(c => {
+    const code = c.charCodeAt(0);
+    if(code >= 0x3041 && code <= 0x3096) return `[${c}${String.fromCharCode(code + 0x60)}]`;
+    if(code >= 0x30A1 && code <= 0x30F6) return `[${String.fromCharCode(code - 0x60)}${c}]`;
+    return c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  }).join('');
+}
 function highlight(text, q){
   if(!q) return esc(text);
-  const parts = q.split(/\s+/).filter(Boolean).map(p => p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const parts = String(q).normalize('NFKC').split(/\s+/).filter(Boolean).map(kanaPattern);
   if(!parts.length) return esc(text);
   return esc(text).replace(new RegExp('('+parts.join('|')+')','gi'), '<mark>$1</mark>');
 }
@@ -717,8 +756,9 @@ function matches(r, q){
     r.title, r.ingredients, r.steps, r.notes,
     r.brand, r.place, r.insta,
     NAME_OF[r.country] || '', GENRE_OF[r.genre] || ''
-  ].join(' ').toLowerCase();
-  return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+  ].join(' ');
+  const h = normSearch(hay);
+  return normSearch(q).split(/\s+/).filter(Boolean).every(w => h.includes(w));
 }
 
 function renderChips(){
@@ -792,7 +832,7 @@ function openDetail(id){
     ${r.ingredients ? `<h4 class="sec">材料 <span class="en">Ingredients</span></h4><div class="pre">${esc(r.ingredients)}</div>` : ''}
     ${r.steps ? `<h4 class="sec">工程 <span class="en">Method</span></h4><div class="pre">${esc(r.steps)}</div>` : ''}
     ${r.notes ? `<h4 class="sec">メモ <span class="en">Notes</span></h4><div class="pre">${starify(r.notes)}</div>` : ''}
-    ${links.length ? `<h4 class="sec">参考 <span class="en">References</span></h4><ul class="links">${links.map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></li>`).join('')}</ul>` : ''}
+    ${links.length ? `<h4 class="sec">参考 <span class="en">References</span></h4><ul class="links">${links.map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(linkLabel(u))}</a></li>`).join('')}</ul>` : ''}
     ${r.images?.length ? `<h4 class="sec">写真 <span class="en">Photos</span></h4><div class="gallery">${r.images.map(im => `<figure><img src="${im.data}" alt="">${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}`;
   $('detail').classList.add('open'); $('detail').scrollTop = 0; pushOverlay('detail');
 }
@@ -820,11 +860,11 @@ function openEditor(id){
   $('editorTtl').textContent = r ? 'Edit' : 'New';
   $('btnDelete').style.display = r ? 'block' : 'none';
   $('fTitle').value = r?.title || '';
-  $('fGenre').value = r?.genre ?? 'dish';
+  $('fGenre').value = r?.genre ?? '';
   $('fBrand').value = r?.brand || '';
   $('fPlace').value = r?.place || '';
   $('fInsta').value = r?.insta || '';
-  $('fCountry').value = r?.country ?? 'mx';
+  $('fCountry').value = r?.country ?? '';
   $('fDate').value = r?.date || today();
   $('fIngredients').value = r?.ingredients || '';
   $('fSteps').value = r?.steps || '';
@@ -1029,7 +1069,7 @@ function guessCountry(v){
   v = (v || '').trim(); if(!v) return null;
   for(const [k, name] of COUNTRIES){ if(k && (v === name || v.includes(name))) return k; }
   for(const [w, k] of Object.entries(COUNTRY_ALIAS)){ if(v.includes(w)) return k; }
-  return '';
+  return 'xx';
 }
 function guessGenre(v){
   v = (v || '').trim(); if(!v) return null;
@@ -1231,7 +1271,18 @@ document.addEventListener('paste', async e => {
 /* ══════════════ イベント ══════════════ */
 $('q').addEventListener('input', render);
 $('clearq').onclick = () => { $('q').value=''; render(); $('q').focus(); };
-$('fab').onclick = () => openEditor(null);
+/* 記録する → 手入力 / MD貼り付け / MDファイル を選ぶ */
+const fabmenu = $('fabmenu');
+$('fab').onclick = e => { e.stopPropagation(); fabmenu.classList.toggle('open'); };
+document.addEventListener('click', e => { if(fabmenu.classList.contains('open') && !fabmenu.contains(e.target)) fabmenu.classList.remove('open'); });
+$('fabManual').onclick = () => { fabmenu.classList.remove('open'); openEditor(null); };
+$('fabMdPaste').onclick = () => { fabmenu.classList.remove('open'); openMdPaste(); };
+$('fabMdFile').onchange = async e => {
+  fabmenu.classList.remove('open');
+  const f = e.target.files?.[0]; if(!f) return;
+  try{ await importMdText(await f.text()); } catch(err){ toast('MDを読み込めませんでした: ' + err.message); }
+  e.target.value = '';
+};
 $('btnEdit').onclick = () => openEditor(editingId);
 $('btnSave').onclick = save;
 $('btnAddLink').onclick = () => linkRow();
@@ -1261,8 +1312,8 @@ const EMPTY_ICONS = [
 $('emptyIcon').innerHTML = EMPTY_ICONS[Math.floor(Math.random() * EMPTY_ICONS.length)];
 
 document.title = `${SITE_NAME} — 料理記録`;
-COUNTRIES.forEach(([code,name]) => { const o = document.createElement('option'); o.value = code; o.textContent = name; $('fCountry').appendChild(o); });
-GENRES.forEach(([key,label]) => { const o = document.createElement('option'); o.value = key; o.textContent = label; $('fGenre').appendChild(o); });
+[['','— 未選択 —']].concat(COUNTRIES).forEach(([code,name]) => { const o = document.createElement('option'); o.value = code; o.textContent = name; $('fCountry').appendChild(o); });
+[['','— 未選択 —']].concat(GENRES).forEach(([key,label]) => { const o = document.createElement('option'); o.value = key; o.textContent = label; $('fGenre').appendChild(o); });
 
 const menu = $('menu');
 $('btnMenu').onclick = e => { e.stopPropagation(); menu.classList.toggle('open'); };
