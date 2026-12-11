@@ -720,9 +720,21 @@ function confirmBox(msg){
 }
 
 /* ══════════════ 検索・一覧 ══════════════ */
+/* ひらがな・カタカナ、全角・半角、大文字・小文字を区別せずに検索する */
+const toHira = s => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+const normSearch = s => toHira(String(s ?? '').normalize('NFKC').toLowerCase());
+function kanaPattern(word){
+  // 1文字ずつ「ひらがな or カタカナ」どちらにも当たる正規表現にする（ハイライト用）
+  return [...word].map(c => {
+    const code = c.charCodeAt(0);
+    if(code >= 0x3041 && code <= 0x3096) return `[${c}${String.fromCharCode(code + 0x60)}]`;
+    if(code >= 0x30A1 && code <= 0x30F6) return `[${String.fromCharCode(code - 0x60)}${c}]`;
+    return c.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  }).join('');
+}
 function highlight(text, q){
   if(!q) return esc(text);
-  const parts = q.split(/\s+/).filter(Boolean).map(p => p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+  const parts = String(q).normalize('NFKC').split(/\s+/).filter(Boolean).map(kanaPattern);
   if(!parts.length) return esc(text);
   return esc(text).replace(new RegExp('('+parts.join('|')+')','gi'), '<mark>$1</mark>');
 }
@@ -733,8 +745,9 @@ function matches(r, q){
     r.title, r.ingredients, r.steps, r.notes,
     r.brand, r.place, r.insta,
     NAME_OF[r.country] || '', GENRE_OF[r.genre] || ''
-  ].join(' ').toLowerCase();
-  return q.toLowerCase().split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+  ].join(' ');
+  const h = normSearch(hay);
+  return normSearch(q).split(/\s+/).filter(Boolean).every(w => h.includes(w));
 }
 
 function renderChips(){
