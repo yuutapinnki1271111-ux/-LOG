@@ -313,6 +313,20 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 .scalebar button{border:1px solid var(--line);border-radius:16px;background:none;padding:4px 11px;font-size:12.5px;color:var(--ink-soft)}
 .scalebar button.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .scaled{color:var(--ember);font-weight:600}
+.maplink{display:inline-block;margin-left:8px;font-size:12px;color:var(--ember);text-decoration:none;border:1px solid #e6c3b4;border-radius:12px;padding:1px 9px}
+.secbtn{margin-left:auto;border:1px solid var(--line);border-radius:16px;background:none;padding:4px 12px;font-size:12.5px;color:var(--ink);font-family:inherit;letter-spacing:0;text-transform:none}
+.badge.wish{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+/* 調理モード */
+#cook .sheet-body{display:flex;flex-direction:column;min-height:calc(100dvh - 64px);padding-bottom:24px}
+.cook-no{font-family:'Space Grotesk',sans-serif;font-size:13px;letter-spacing:.16em;color:var(--ember)}
+.cook-bar{height:3px;background:var(--line);border-radius:2px;margin:10px 0 0;overflow:hidden}
+.cook-bar i{display:block;height:100%;background:var(--ember);transition:width .2s}
+.cook-text{flex:1;display:flex;align-items:center;font-size:clamp(1.45rem,5.6vw,2.3rem);line-height:1.6;padding:28px 2px;cursor:pointer;user-select:none;word-break:break-word}
+.cook-nav{display:flex;gap:10px}
+.cook-nav .btn{flex:1;padding:15px;font-size:15px}
+.cook-ing{display:none;background:var(--field);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-top:14px;white-space:pre-wrap;font-size:15px;line-height:1.8}
+.cook-ing.open{display:block}
+.cook-hint{font-size:11.5px;color:var(--ink-soft);text-align:center;margin-top:10px}
 .gfbtn{border:1px solid var(--line);border-radius:20px;padding:6px 14px;font-size:12.5px;color:var(--ink);background:none;display:flex;gap:6px;align-items:center}
 .gfbtn.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .gfclear{border:1px solid var(--line);border-radius:20px;padding:6px 11px;font-size:12px;color:var(--ink-soft);background:none}
@@ -379,6 +393,7 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
   <button id="fabManual"><span class="ico">✎</span><span>手入力で記録<small>空のフォームから</small></span></button>
   <button id="fabMdPaste"><span class="ico">📋</span><span>MDを貼り付けて記録<small>Claudeの「コピー」をそのまま</small></span></button>
   <label><span class="ico">📄</span><span>MDファイルを選んで記録<small>.md / .txt</small></span><input type="file" id="fabMdFile" accept=".md,text/markdown,text/plain" hidden></label>
+  <button id="fabWish"><span class="ico">🔖</span><span>作りたいを追加<small>YouTubeやXのURLを置いておく</small></span></button>
 </div>
 
 <section class="sheet" id="detail">
@@ -511,6 +526,48 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
     </label>
     <button class="btn ghost" id="btnMdClip" style="width:100%;padding:12px;margin-top:10px">クリップボードから読み込む</button>
     <button class="btn solid" id="btnMdApply" style="width:100%;padding:13px;margin-top:10px">反映して保存する</button>
+  </div>
+</section>
+
+<section class="sheet z2" id="wishsheet">
+  <div class="sheet-top">
+    <button class="btn ghost" data-close="wishsheet">✕ 閉じる</button>
+    <span class="ttl">Want to make</span>
+  </div>
+  <div class="sheet-body">
+    <label class="f" style="margin-top:0">
+      <span class="lb">URL <span class="hint">YouTube・X・レシピサイトなど</span></span>
+      <input type="url" id="wUrl" placeholder="https://" autocomplete="off" inputmode="url">
+    </label>
+    <button class="btn ghost" id="wClip" style="width:100%;padding:11px;margin-top:8px">クリップボードから貼る</button>
+    <label class="f">
+      <span class="lb">料理名 <span class="hint">空ならURLから仮の名前を付けます</span></span>
+      <input type="text" id="wTitle" placeholder="例: 本格ビリヤニ">
+    </label>
+    <label class="f">
+      <span class="lb">メモ</span>
+      <textarea id="wNote" style="min-height:80px" placeholder="気になった点、作るときの注意など"></textarea>
+    </label>
+    <button class="btn solid" id="wSave" style="width:100%;padding:13px;margin-top:14px">作りたいリストに入れる</button>
+  </div>
+</section>
+
+<section class="sheet z2" id="cook">
+  <div class="sheet-top">
+    <button class="btn ghost" data-close="cook">✕ 終わる</button>
+    <span class="ttl">Cook</span>
+    <button class="btn ghost" id="cookIngBtn">材料</button>
+  </div>
+  <div class="sheet-body">
+    <div class="cook-no" id="cookNo"></div>
+    <div class="cook-bar"><i id="cookBar"></i></div>
+    <div class="cook-ing" id="cookIng"></div>
+    <div class="cook-text" id="cookText"></div>
+    <div class="cook-nav">
+      <button class="btn ghost" id="cookPrev">← 前へ</button>
+      <button class="btn solid" id="cookNext">次へ →</button>
+    </div>
+    <div class="cook-hint" id="cookHint"></div>
   </div>
 </section>
 
@@ -682,7 +739,9 @@ const GENRES = [
 const GENRE_OF = Object.fromEntries(GENRES);
 let genreFilter = '';
 let kindFilter = '';
-let draftGenres = [], draftKind = 'home';
+let draftGenres = [], draftKind = 'home', draftWish = false;
+/* 作りたいリスト（wish:true）は、普段の一覧・件数には混ぜない */
+const inKind = r => kindFilter === 'wish' ? !!r.wish : (!r.wish && (!kindFilter || kindOf(r) === kindFilter));
 const KINDS = [['home','手作り'],['out','外食']];
 const KIND_OF = Object.fromEntries(KINDS);
 /* 複数ジャンルは genres に持つ。genre（先頭の1つ）は古い記録・古い版との互換用 */
@@ -829,6 +888,7 @@ function pushOverlay(name){
   history.pushState({logOverlay: name}, '', '');
 }
 function closeOverlay(name){
+  if(name === 'cook') releaseAwake();
   $(name).classList.remove('open');
   const i = overlayStack.lastIndexOf(name);
   if(i >= 0){
@@ -843,6 +903,7 @@ window.addEventListener('popstate', () => {
   if(suppressPop){ suppressPop = false; return; }
   if(overlayStack.length){
     const top = overlayStack.pop();
+    if(top === 'cook') releaseAwake();
     $(top).classList.remove('open');
   }
 });
@@ -887,7 +948,7 @@ function highlight(text, q){
 }
 function matches(r, q){
   if(genreFilter && !genresOf(r).includes(genreFilter)) return false;
-  if(kindFilter && kindOf(r) !== kindFilter) return false;
+  if(!inKind(r)) return false;
   if(!q) return true;
   const hay = [
     r.title, r.ingredients, r.steps, r.notes,
@@ -911,7 +972,7 @@ function renderChips(){
     box.appendChild(c);
   }
   const seg = document.createElement('div'); seg.className = 'kindseg';
-  [['','すべて'], ...KINDS].forEach(([k,l]) => {
+  [['','すべて'], ...KINDS, ['wish','🔖 作りたい']].forEach(([k,l]) => {
     const t = document.createElement('button');
     t.textContent = l; t.className = kindFilter === k ? 'on' : '';
     t.setAttribute('aria-pressed', kindFilter === k ? 'true' : 'false');
@@ -922,7 +983,7 @@ function renderChips(){
 }
 function drawGenreList(){
   const ul = $('glist'); ul.innerHTML = '';
-  const pool = recipes.filter(r => !kindFilter || kindOf(r) === kindFilter);   // 件数は区分の絞り込みに合わせる
+  const pool = recipes.filter(inKind);   // 件数は区分の絞り込みに合わせる
   const row = (key, label, n, custom, total) => {
     const li = document.createElement('li');
     li.className = (genreFilter === key ? 'on ' : '') + (n ? '' : 'zero');
@@ -952,12 +1013,15 @@ function render(){
   $('searchwrap').classList.toggle('has', !!q);
   const hits = recipes.filter(r => matches(r,q)).sort((a,b) => (b.updated||0)-(a.updated||0));
   renderChips();
-  $('count').textContent = (q || genreFilter || kindFilter) ? `${hits.length} / ${recipes.length} 件`
-                                             : `${recipes.length} 件の記録`;
+  const done = recipes.filter(r => !r.wish).length;
+  $('count').textContent = kindFilter === 'wish' ? `作りたい ${hits.length} 件`
+                         : (q || genreFilter || kindFilter) ? `${hits.length} / ${done} 件`
+                         : `${done} 件の記録`;
   const list = $('list'); list.innerHTML = '';
   if(!hits.length){
     $('empty').style.display = 'block';
     $('emptyMsg').innerHTML = q ? `「${esc(q)}」に一致する記録はありません。`
+                                : kindFilter === 'wish' ? '作りたいレシピはまだありません。<br>右下の「記録する」→「作りたいを追加」から'
                                 : (genreFilter || kindFilter) ? '条件に合う記録はありません。'
                                 : 'まだ記録がありません。<br>右下の「記録する」から始めてください。';
     return;
@@ -972,7 +1036,8 @@ function render(){
       <div class="card-main">
         <h3>${highlight(r.title || '（無題）', q)}</h3>
         <div class="meta">
-          ${kindOf(r) === 'out' ? '<span class="badge">外食</span>' : ''}${genresOf(r).map(k => `<span class="badge">${esc(genreLabel(k))}</span>`).join('')}
+          ${r.wish ? `<span class="badge wish">🔖 作りたい</span>${r.links?.[0] ? `<span>${esc(linkLabel(r.links[0]))}</span>` : ''}` : ''}
+          ${r.wish ? '' : kindOf(r) === 'out' ? '<span class="badge">外食</span>' : ''}${genresOf(r).map(k => `<span class="badge">${esc(genreLabel(k))}</span>`).join('')}
           ${r.country ? `<span>${esc(NAME_OF[r.country] || '')}</span>` : ''}
           ${r.date ? `<span>${esc(r.date)}</span>` : ''}
           ${r.images?.length ? `<span>📷 ${r.images.length}</span>` : ''}
@@ -1004,17 +1069,89 @@ function scaleIngredients(text, k){
     }).join('');
   }).join('\n');
 }
+let curScale = 1;
 function drawScaled(r, k){
+  curScale = k;
   $('ingBox').innerHTML = scaleIngredients(r.ingredients, k);
   document.querySelectorAll('#scaleBar button').forEach(b => b.classList.toggle('on', Number(b.dataset.k) === k));
 }
+
+/* ══════════════ 調理モード ══════════════
+   工程を1つずつ大きく表示。作っている間は画面を消さない（対応ブラウザのみ） */
+let cookSteps = [], cookI = 0, wakeLock = null;
+async function keepAwake(){
+  try{ if('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); }catch{ wakeLock = null; }
+}
+function releaseAwake(){ try{ wakeLock?.release(); }catch{} wakeLock = null; }
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'visible' && $('cook').classList.contains('open')) keepAwake();
+});
+function drawCook(){
+  const n = cookSteps.length;
+  $('cookNo').textContent = `STEP ${cookI + 1} / ${n}`;
+  $('cookBar').style.width = `${(cookI + 1) / n * 100}%`;
+  $('cookText').textContent = cookSteps[cookI];
+  $('cookPrev').disabled = cookI === 0;
+  $('cookNext').textContent = cookI === n - 1 ? '完成 ✓' : '次へ →';
+}
+function openCook(r){
+  cookSteps = String(r.steps || '').split('\n').map(t => t.trim().replace(/^(?:\d+\s*[\.．、)）]|[①-⑳])\s*/, '')).filter(Boolean);
+  if(!cookSteps.length) return;
+  cookI = 0;
+  $('cookIng').innerHTML = r.ingredients ? scaleIngredients(r.ingredients, curScale) : '（材料の記録なし）';
+  $('cookIng').classList.remove('open');
+  $('cookIngBtn').textContent = curScale === 1 ? '材料' : `材料 ×${curScale === 0.5 ? '½' : curScale}`;
+  $('cookHint').textContent = 'wakeLock' in navigator ? '画面の右側をタップで次へ・左側で前へ。調理中は画面が消えません'
+                                                      : '画面の右側をタップで次へ・左側で前へ';
+  drawCook();
+  $('cook').classList.add('open'); $('cook').scrollTop = 0; pushOverlay('cook');
+  keepAwake();
+}
+function cookMove(d){
+  if(d > 0 && cookI === cookSteps.length - 1){ closeOverlay('cook'); toast('おつかれさまでした'); return; }
+  cookI = Math.max(0, Math.min(cookSteps.length - 1, cookI + d)); drawCook();
+}
+$('cookPrev').onclick = () => cookMove(-1);
+$('cookNext').onclick = () => cookMove(1);
+$('cookText').onclick = e => { const b = e.currentTarget.getBoundingClientRect(); cookMove(e.clientX < b.left + b.width / 3 ? -1 : 1); };
+$('cookIngBtn').onclick = () => $('cookIng').classList.toggle('open');
+
+/* ══════════════ 作りたいリスト ══════════════ */
+/* 料理名が空のときの仮の名前（YouTube → 「YouTubeのレシピ」、その他はサイト名） */
+function wishName(url){
+  const l = linkLabel(url);
+  if(l !== url) return l.replace(/^[^\p{L}\p{N}]+/u, '').replace(/^ポスト$/, 'X') + 'のレシピ';
+  try{ return new URL(url).hostname.replace(/^www\./, '') + 'のレシピ'; }catch{ return url; }
+}
+function openWish(){
+  ['wUrl','wTitle','wNote'].forEach(k => $(k).value = '');
+  $('wishsheet').classList.add('open'); $('wishsheet').scrollTop = 0; pushOverlay('wishsheet');
+}
+$('wClip').onclick = async () => {
+  try{ const t = (await navigator.clipboard.readText()).trim(); const u = t.match(/https?:\/\/\S+/)?.[0]; $('wUrl').value = u || t; }
+  catch{ toast('読み込めませんでした。欄を長押しして「ペースト」してください'); }
+};
+$('wSave').onclick = async () => {
+  const url = $('wUrl').value.trim(), title = $('wTitle').value.trim();
+  if(!url && !title){ toast('URLか料理名を入れてください'); return; }
+  const rec = {
+    id: 'r' + Date.now() + Math.random().toString(36).slice(2,6),
+    title: title || (url ? wishName(url) : '無題'),
+    wish: true, kind: 'home', genre: '', genres: [], date: '',
+    links: url ? [url] : [], notes: $('wNote').value.trim(), images: [], updated: Date.now()
+  };
+  await idbPut(rec); recipes = await idbAll(); await pushToWorker(recipes);
+  closeOverlay('wishsheet'); kindFilter = 'wish'; render(); toast('作りたいリストに入れました');
+};
 
 /* ══════════════ 詳細 ══════════════ */
 function openDetail(id){
   const r = recipes.find(x => x.id === id); if(!r) return;
   editingId = id;
   const links = (r.links||[]).filter(Boolean);
+  curScale = 1;
   $('detailBody').innerHTML = `
+    ${r.wish ? `<button class="btn solid" id="btnWishDone" style="width:100%;padding:12px;margin:0 0 6px">🍳 作ったので記録する</button>` : ''}
     <h2 class="rc-title">${esc(r.title || '（無題）')}</h2>
     <div class="rc-meta">
       ${kindOf(r) === 'out' ? '<span class="badge">外食</span>' : ''}${genresOf(r).map(k => `<span class="badge">${esc(genreLabel(k))}</span>`).join('')}
@@ -1023,17 +1160,22 @@ function openDetail(id){
     </div>
     ${(r.brand || r.place || r.insta) ? `<dl class="facts">
       ${r.brand ? `<dt>Brand</dt><dd>${esc(r.brand)}</dd>` : ''}
-      ${r.place ? `<dt>Place</dt><dd>${esc(r.place)}</dd>` : ''}
+      ${r.place ? `<dt>Place</dt><dd>${esc(r.place)}<a class="maplink" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.place)}" target="_blank" rel="noopener">📍 地図</a></dd>` : ''}
       ${r.insta ? `<dt>Instagram</dt><dd><a href="${esc(igUrl(r.insta))}" target="_blank" rel="noopener">${esc(r.insta)}</a></dd>` : ''}
     </dl>` : ''}
     ${r.ingredients ? `<h4 class="sec">材料 <span class="en">Ingredients</span></h4>
       ${/\d|[０-９]/.test(r.ingredients) ? `<div class="scalebar" id="scaleBar">${SCALES.map(([k,l]) => `<button type="button" data-k="${k}" class="${k===1?'on':''}">${l}</button>`).join('')}</div>` : ''}
       <div class="pre" id="ingBox">${esc(r.ingredients)}</div>` : ''}
-    ${r.steps ? `<h4 class="sec">工程 <span class="en">Method</span></h4><div class="pre">${esc(r.steps)}</div>` : ''}
+    ${r.steps ? `<h4 class="sec">工程 <span class="en">Method</span><button type="button" class="secbtn" id="btnCook">🍳 調理モード</button></h4><div class="pre">${esc(r.steps)}</div>` : ''}
     ${r.notes ? `<h4 class="sec">メモ <span class="en">Notes</span></h4><div class="pre">${starify(r.notes)}</div>` : ''}
     ${links.length ? `<h4 class="sec">参考 <span class="en">References</span></h4><ul class="links">${links.map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(linkLabel(u))}</a></li>`).join('')}</ul>` : ''}
     ${r.images?.length ? `<h4 class="sec">写真 <span class="en">Photos</span></h4><div class="gallery">${r.images.map(im => `<figure><img src="${im.data}" alt="">${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}`;
   document.querySelectorAll('#scaleBar button').forEach(b => b.onclick = () => drawScaled(r, Number(b.dataset.k)));
+  if($('btnCook')) $('btnCook').onclick = () => openCook(r);
+  if($('btnWishDone')) $('btnWishDone').onclick = () => {
+    openEditor(r.id); draftWish = false; $('fDate').value = today();
+    toast('作った内容を書いて保存すると、記録に移ります');
+  };
   $('detail').classList.add('open'); $('detail').scrollTop = 0; pushOverlay('detail');
 }
 
@@ -1062,6 +1204,7 @@ function openEditor(id){
   $('fTitle').value = r?.title || '';
   draftGenres = r ? [...genresOf(r)] : [];
   draftKind = r ? kindOf(r) : 'home';
+  draftWish = !!r?.wish;
   drawKindPick(); drawGenrePick();
   $('fBrand').value = r?.brand || '';
   $('fPlace').value = r?.place || '';
@@ -1084,7 +1227,7 @@ async function save(){
   const rec = {
     id: editingId || ('r' + Date.now() + Math.random().toString(36).slice(2,6)),
     title,
-    genre: draftGenres[0] || '', genres: [...draftGenres], kind: draftKind,
+    genre: draftGenres[0] || '', genres: [...draftGenres], kind: draftKind, wish: draftWish,
     brand: $('fBrand').value.trim(),
     place: $('fPlace').value.trim(),
     insta: $('fInsta').value.trim(),
@@ -1492,6 +1635,7 @@ $('fab').onclick = e => { e.stopPropagation(); fabmenu.classList.toggle('open');
 document.addEventListener('click', e => { if(fabmenu.classList.contains('open') && !fabmenu.contains(e.target)) fabmenu.classList.remove('open'); });
 $('fabManual').onclick = () => { fabmenu.classList.remove('open'); openEditor(null); };
 $('fabMdPaste').onclick = () => { fabmenu.classList.remove('open'); openMdPaste(); };
+$('fabWish').onclick = () => { fabmenu.classList.remove('open'); openWish(); };
 $('fabMdFile').onchange = async e => {
   fabmenu.classList.remove('open');
   const f = e.target.files?.[0]; if(!f) return;
