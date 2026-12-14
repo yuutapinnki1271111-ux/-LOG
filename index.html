@@ -269,6 +269,21 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 .facts dd{word-break:break-word}
 
 @media(min-width:640px){.full-logo{height:46px}main{padding-top:24px}}
+/* ── PC：横に並べる（画面の幅で自動切り替え。スマホは今のまま） ── */
+@media(min-width:900px){
+  header{padding-left:max(28px,calc((100vw - 1320px)/2));padding-right:max(28px,calc((100vw - 1320px)/2))}
+  main{max-width:1376px;padding:26px 28px 110px}
+  #list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+  .card{flex-direction:column;gap:0;padding:0;margin:0}
+  .card:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(35,32,27,.10)}
+  .card::before{left:0;right:0;top:auto;bottom:0;width:auto;height:3px}
+  .card .thumb,.card .thumb-ph{width:100%;height:auto;aspect-ratio:4/3;border:0;border-bottom:1px solid var(--line);border-radius:0}
+  .card .thumb-ph svg{width:44px;height:44px}
+  .card-main{padding:13px 15px 16px;width:100%}
+  .card h3{font-size:1.08rem}
+  .sheet-body{max-width:960px}
+}
+@media(min-width:1180px){#list{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (prefers-reduced-motion: reduce){.card,.btn,.sheet{animation:none!important;transition:none!important}}
 
 /* MD取り込み：ドロップ表示 */
