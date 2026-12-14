@@ -284,6 +284,13 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
   .sheet-body{max-width:960px}
 }
 @media(min-width:1180px){#list{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* 大きいモニター：幅の上限を外して5〜6列（1枚の幅は4列のときとほぼ同じ） */
+@media(min-width:1560px){
+  header{padding-left:36px;padding-right:36px}
+  main{max-width:none;padding-left:36px;padding-right:36px}
+  #list{grid-template-columns:repeat(5,minmax(0,1fr))}
+}
+@media(min-width:1860px){#list{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media (prefers-reduced-motion: reduce){.card,.btn,.sheet{animation:none!important;transition:none!important}}
 
 /* MD取り込み：ドロップ表示 */
