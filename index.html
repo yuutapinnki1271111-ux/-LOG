@@ -294,6 +294,10 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 .kindseg button.on{background:var(--ink);color:var(--paper)}
 .pickrow{display:flex;flex-wrap:wrap;gap:7px}
 .pickrow .chip.add{border-style:dashed}
+.scalebar{display:flex;gap:6px;margin:4px 0 8px}
+.scalebar button{border:1px solid var(--line);border-radius:16px;background:none;padding:4px 11px;font-size:12.5px;color:var(--ink-soft)}
+.scalebar button.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.scaled{color:var(--ember);font-weight:600}
 .gfbtn{border:1px solid var(--line);border-radius:20px;padding:6px 14px;font-size:12.5px;color:var(--ink);background:none;display:flex;gap:6px;align-items:center}
 .gfbtn.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .gfclear{border:1px solid var(--line);border-radius:20px;padding:6px 11px;font-size:12px;color:var(--ink-soft);background:none}
@@ -491,7 +495,7 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
       <textarea id="mdPasteText" style="min-height:260px" placeholder="# 料理名&#10;&#10;区分: 手作り&#10;ジャンル: 料理、パン&#10;国/地域: 日本&#10;作った日: 2026-12-10&#10;&#10;## 材料&#10;- ...&#10;&#10;## 工程&#10;1. ...&#10;&#10;## メモ&#10;..."></textarea>
     </label>
     <button class="btn ghost" id="btnMdClip" style="width:100%;padding:12px;margin-top:10px">クリップボードから読み込む</button>
-    <button class="btn solid" id="btnMdApply" style="width:100%;padding:13px;margin-top:10px">フォームに反映する</button>
+    <button class="btn solid" id="btnMdApply" style="width:100%;padding:13px;margin-top:10px">反映して保存する</button>
   </div>
 </section>
 
@@ -966,6 +970,30 @@ function render(){
   });
 }
 
+/* ══════════════ 分量の倍率 ══════════════
+   数字だけを掛け算する（「少々」「適量」など数字のないものはそのまま）。保存データは変えない */
+const SCALES = [[0.5,'×½'],[1,'×1'],[2,'×2'],[3,'×3']];
+function fmtNum(x){
+  const r = Math.round(x * 100) / 100;
+  return String(r);
+}
+function scaleIngredients(text, k){
+  const t = String(text).replace(/[０-９．／]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  if(k === 1) return esc(text);
+  return t.split('\n').map(line => {
+    const parts = line.split(/(\d+\s*\/\s*\d+|\d+(?:\.\d+)?)/);
+    return parts.map((p, i) => {
+      if(i % 2 === 0) return esc(p);
+      const v = p.includes('/') ? (([a,b]) => a / b)(p.split('/').map(Number)) : Number(p);
+      return `<span class="scaled">${fmtNum(v * k)}</span>`;
+    }).join('');
+  }).join('\n');
+}
+function drawScaled(r, k){
+  $('ingBox').innerHTML = scaleIngredients(r.ingredients, k);
+  document.querySelectorAll('#scaleBar button').forEach(b => b.classList.toggle('on', Number(b.dataset.k) === k));
+}
+
 /* ══════════════ 詳細 ══════════════ */
 function openDetail(id){
   const r = recipes.find(x => x.id === id); if(!r) return;
@@ -983,11 +1011,14 @@ function openDetail(id){
       ${r.place ? `<dt>Place</dt><dd>${esc(r.place)}</dd>` : ''}
       ${r.insta ? `<dt>Instagram</dt><dd><a href="${esc(igUrl(r.insta))}" target="_blank" rel="noopener">${esc(r.insta)}</a></dd>` : ''}
     </dl>` : ''}
-    ${r.ingredients ? `<h4 class="sec">材料 <span class="en">Ingredients</span></h4><div class="pre">${esc(r.ingredients)}</div>` : ''}
+    ${r.ingredients ? `<h4 class="sec">材料 <span class="en">Ingredients</span></h4>
+      ${/\d|[０-９]/.test(r.ingredients) ? `<div class="scalebar" id="scaleBar">${SCALES.map(([k,l]) => `<button type="button" data-k="${k}" class="${k===1?'on':''}">${l}</button>`).join('')}</div>` : ''}
+      <div class="pre" id="ingBox">${esc(r.ingredients)}</div>` : ''}
     ${r.steps ? `<h4 class="sec">工程 <span class="en">Method</span></h4><div class="pre">${esc(r.steps)}</div>` : ''}
     ${r.notes ? `<h4 class="sec">メモ <span class="en">Notes</span></h4><div class="pre">${starify(r.notes)}</div>` : ''}
     ${links.length ? `<h4 class="sec">参考 <span class="en">References</span></h4><ul class="links">${links.map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(linkLabel(u))}</a></li>`).join('')}</ul>` : ''}
     ${r.images?.length ? `<h4 class="sec">写真 <span class="en">Photos</span></h4><div class="gallery">${r.images.map(im => `<figure><img src="${im.data}" alt="">${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}`;
+  document.querySelectorAll('#scaleBar button').forEach(b => b.onclick = () => drawScaled(r, Number(b.dataset.k)));
   $('detail').classList.add('open'); $('detail').scrollTop = 0; pushOverlay('detail');
 }
 
@@ -1052,6 +1083,7 @@ async function save(){
   await pushToWorker(recipes);
   closeOverlay('editor'); closeOverlay('detail');
   render(); toast('保存しました');
+  return rec.id;
 }
 
 /* ══════════════ 画像圧縮 ══════════════ */
@@ -1360,6 +1392,12 @@ async function importMdText(text, {intoOpenEditor = false} = {}){
     const have = [...$('linkRows').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
     $('linkRows').innerHTML = '';
     [...new Set([...have, ...rec.links])].forEach(linkRow);
+  }
+  /* 新規として取り込んだときは、そのまま保存して詳細を開く（編集中のフォームへ流し込んだときは保存しない） */
+  if(!intoOpenEditor && rec.title){
+    const id = await save();
+    if(id){ openDetail(id); toast(`「${rec.title}」を保存しました。直すときは「編集」から`); }
+    return true;
   }
   toast(`「${rec.title || '無題'}」を読み込みました。確認して保存してください`);
   return true;
