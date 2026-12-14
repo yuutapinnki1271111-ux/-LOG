@@ -288,7 +288,12 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 .fabmenu small{display:block;font-size:11px;opacity:.6;margin-top:2px}
 
 /* ── ジャンル絞り込みボタン・画面 ── */
-.gfbar{display:flex;gap:7px;margin-top:11px;align-items:center}
+.gfbar{display:flex;flex-wrap:wrap;gap:7px;margin-top:11px;align-items:center}
+.kindseg{display:flex;margin-left:auto;border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.kindseg button{border:0;background:none;padding:6px 11px;font-size:12.5px;color:var(--ink-soft);white-space:nowrap}
+.kindseg button.on{background:var(--ink);color:var(--paper)}
+.pickrow{display:flex;flex-wrap:wrap;gap:7px}
+.pickrow .chip.add{border-style:dashed}
 .gfbtn{border:1px solid var(--line);border-radius:20px;padding:6px 14px;font-size:12.5px;color:var(--ink);background:none;display:flex;gap:6px;align-items:center}
 .gfbtn.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .gfclear{border:1px solid var(--line);border-radius:20px;padding:6px 11px;font-size:12px;color:var(--ink-soft);background:none}
@@ -382,10 +387,15 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
       <input type="text" id="fTitle" placeholder="カルニタスタコス">
     </label>
 
-    <label class="f">
-      <span class="lb">ジャンル</span>
-      <select id="fGenre"></select>
-    </label>
+    <div class="f">
+      <span class="lbx">区分</span>
+      <div class="pickrow" id="fKind"></div>
+    </div>
+
+    <div class="f">
+      <span class="lbx">ジャンル <span class="hint">いくつでも選べます</span></span>
+      <div class="pickrow" id="fGenres"></div>
+    </div>
 
     <div class="f">
       <span class="lbx">国 / 地域</span>
@@ -478,7 +488,7 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
   <div class="sheet-body">
     <label class="f" style="margin-top:0">
       <span class="lb">MDの中身を貼り付け <span class="hint">Claudeのファイル右上「コピー」の内容をそのまま。.mdファイルを画面にドラッグしてもOK</span></span>
-      <textarea id="mdPasteText" style="min-height:260px" placeholder="# 料理名&#10;&#10;ジャンル: 料理&#10;国/地域: 日本&#10;作った日: 2026-12-10&#10;&#10;## 材料&#10;- ...&#10;&#10;## 工程&#10;1. ...&#10;&#10;## メモ&#10;..."></textarea>
+      <textarea id="mdPasteText" style="min-height:260px" placeholder="# 料理名&#10;&#10;区分: 手作り&#10;ジャンル: 料理、パン&#10;国/地域: 日本&#10;作った日: 2026-12-10&#10;&#10;## 材料&#10;- ...&#10;&#10;## 工程&#10;1. ...&#10;&#10;## メモ&#10;..."></textarea>
     </label>
     <button class="btn ghost" id="btnMdClip" style="width:100%;padding:12px;margin-top:10px">クリップボードから読み込む</button>
     <button class="btn solid" id="btnMdApply" style="width:100%;padding:13px;margin-top:10px">フォームに反映する</button>
@@ -652,6 +662,14 @@ const GENRES = [
 ];
 const GENRE_OF = Object.fromEntries(GENRES);
 let genreFilter = '';
+let kindFilter = '';
+let draftGenres = [], draftKind = 'home';
+const KINDS = [['home','手作り'],['out','外食']];
+const KIND_OF = Object.fromEntries(KINDS);
+/* 複数ジャンルは genres に持つ。genre（先頭の1つ）は古い記録・古い版との互換用 */
+const genresOf = r => Array.isArray(r.genres) ? r.genres : (r.genre ? [r.genre] : []);
+/* 区分がない記録：店の記入があって工程がなければ外食、それ以外は手作り */
+const kindOf = r => r.kind || (r.place && !r.steps ? 'out' : 'home');
 /* 自分で足したジャンル：名前そのものをキーにする（記録に保存されるので他の端末にも出る） */
 /* 一覧は [{name, updated, deleted}] で端末に保存し、レシピと一緒にWorkerへ同期する（消したものも印を残して他端末に伝える） */
 const CG_KEY = 'log.customGenres2';
@@ -666,11 +684,11 @@ function cgStore(){
 }
 function cgSave(list){ try{ localStorage.setItem(CG_KEY, JSON.stringify(list)); }catch{} }
 function loadCustomGenres(){ return cgStore().filter(g => !g.deleted).map(g => g.name); }
-function setCustomGenre(name, deleted){
+function setCustomGenre(name, deleted, noPush){
   const list = cgStore(); const g = list.find(x => x.name === name);
   if(g){ g.deleted = deleted; g.updated = Date.now(); } else list.push({name, updated: Date.now(), deleted});
   cgSave(list);
-  if(typeof recipes !== 'undefined') pushToWorker(recipes);
+  if(!noPush && typeof recipes !== 'undefined') pushToWorker(recipes);
 }
 function mergeCustomGenres(remote){
   if(!Array.isArray(remote)) return;
@@ -687,7 +705,7 @@ function allGenres(){
   const seen = new Set(GENRES.map(g => g[0]));
   const add = k => { if(k && !seen.has(k)){ seen.add(k); out.push({key:k, label:k, custom:true}); } };
   loadCustomGenres().forEach(add);
-  (typeof recipes !== 'undefined' ? recipes : []).forEach(r => add(r.genre));
+  (typeof recipes !== 'undefined' ? recipes : []).forEach(r => genresOf(r).forEach(add));
   return out;
 }
 function addCustomGenre(name){
@@ -698,14 +716,31 @@ function addCustomGenre(name){
   setCustomGenre(name, false);
   return name;
 }
-function fillGenreSelect(selected){
-  const sel = $('fGenre'); sel.innerHTML = '';
-  const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
-  opt('', '— 未選択 —');
-  allGenres().forEach(g => opt(g.key, g.label));
-  opt('__add', '＋ 新しいジャンルを追加…');
-  sel.value = selected ?? '';
-  sel._prev = sel.value;
+function pickChip(box, label, on, onclick, extra){
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'chip' + (on ? ' on' : '') + (extra ? ' ' + extra : '');
+  b.textContent = label; b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  b.onclick = onclick; box.appendChild(b);
+}
+function drawKindPick(){
+  const box = $('fKind'); box.innerHTML = '';
+  KINDS.forEach(([k,l]) => pickChip(box, l, draftKind === k, () => { draftKind = k; drawKindPick(); }));
+}
+function drawGenrePick(){
+  const box = $('fGenres'); box.innerHTML = '';
+  const list = allGenres();
+  draftGenres.forEach(k => { if(!list.some(g => g.key === k)) list.push({key:k, label:k}); });   // MDから来た未登録ジャンル
+  list.forEach(g => pickChip(box, g.label, draftGenres.includes(g.key), () => {
+    draftGenres = draftGenres.includes(g.key) ? draftGenres.filter(k => k !== g.key) : [...draftGenres, g.key];
+    drawGenrePick();
+  }));
+  pickChip(box, '＋ 追加', false, () => {
+    const name = prompt('新しいジャンルの名前（例: 焼肉 / イタリアン / カフェ）');
+    const key = addCustomGenre(name);
+    if(!key) return;
+    if(!draftGenres.includes(key)) draftGenres.push(key);
+    drawGenrePick();
+  }, 'add');
 }
 
 function igUrl(v){
@@ -832,12 +867,13 @@ function highlight(text, q){
   return esc(text).replace(new RegExp('('+parts.join('|')+')','gi'), '<mark>$1</mark>');
 }
 function matches(r, q){
-  if(genreFilter && r.genre !== genreFilter) return false;
+  if(genreFilter && !genresOf(r).includes(genreFilter)) return false;
+  if(kindFilter && kindOf(r) !== kindFilter) return false;
   if(!q) return true;
   const hay = [
     r.title, r.ingredients, r.steps, r.notes,
     r.brand, r.place, r.insta,
-    NAME_OF[r.country] || '', genreLabel(r.genre)
+    NAME_OF[r.country] || '', genresOf(r).map(genreLabel).join(' '), KIND_OF[kindOf(r)]
   ].join(' ');
   const h = normSearch(hay);
   return normSearch(q).split(/\s+/).filter(Boolean).every(w => h.includes(w));
@@ -855,21 +891,32 @@ function renderChips(){
     c.onclick = () => { genreFilter = ''; render(); };
     box.appendChild(c);
   }
+  const seg = document.createElement('div'); seg.className = 'kindseg';
+  [['','すべて'], ...KINDS].forEach(([k,l]) => {
+    const t = document.createElement('button');
+    t.textContent = l; t.className = kindFilter === k ? 'on' : '';
+    t.setAttribute('aria-pressed', kindFilter === k ? 'true' : 'false');
+    t.onclick = () => { kindFilter = k; render(); };
+    seg.appendChild(t);
+  });
+  box.appendChild(seg);
 }
 function drawGenreList(){
   const ul = $('glist'); ul.innerHTML = '';
-  const row = (key, label, n, custom) => {
+  const pool = recipes.filter(r => !kindFilter || kindOf(r) === kindFilter);   // 件数は区分の絞り込みに合わせる
+  const row = (key, label, n, custom, total) => {
     const li = document.createElement('li');
     li.className = (genreFilter === key ? 'on ' : '') + (n ? '' : 'zero');
     li.innerHTML = `<button class="pick"><span>${esc(label)}${custom ? '<span class="tag">追加</span>' : ''}</span><span class="n">${n} 件</span></button>`
-      + (custom && !n ? '<button class="rm" aria-label="削除">✕</button>' : '');
+      + (custom && !total ? '<button class="rm" aria-label="削除">✕</button>' : '');
     li.querySelector('.pick').onclick = () => { genreFilter = key; closeOverlay('genresheet'); render(); };
     const rm = li.querySelector('.rm');
     if(rm) rm.onclick = () => { setCustomGenre(key, true); if(genreFilter === key) genreFilter = ''; drawGenreList(); render(); };
     ul.appendChild(li);
   };
-  row('', 'すべて', recipes.length, false);
-  allGenres().forEach(g => row(g.key, g.label, recipes.filter(r => r.genre === g.key).length, g.custom));
+  const count = (list, key) => list.filter(r => genresOf(r).includes(key)).length;
+  row('', 'すべて', pool.length, false);
+  allGenres().forEach(g => row(g.key, g.label, count(pool, g.key), g.custom, count(recipes, g.key)));
 }
 function openGenreSheet(){
   drawGenreList();
@@ -886,12 +933,13 @@ function render(){
   $('searchwrap').classList.toggle('has', !!q);
   const hits = recipes.filter(r => matches(r,q)).sort((a,b) => (b.updated||0)-(a.updated||0));
   renderChips();
-  $('count').textContent = (q || genreFilter) ? `${hits.length} / ${recipes.length} 件`
+  $('count').textContent = (q || genreFilter || kindFilter) ? `${hits.length} / ${recipes.length} 件`
                                              : `${recipes.length} 件の記録`;
   const list = $('list'); list.innerHTML = '';
   if(!hits.length){
     $('empty').style.display = 'block';
     $('emptyMsg').innerHTML = q ? `「${esc(q)}」に一致する記録はありません。`
+                                : (genreFilter || kindFilter) ? '条件に合う記録はありません。'
                                 : 'まだ記録がありません。<br>右下の「記録する」から始めてください。';
     return;
   }
@@ -905,7 +953,7 @@ function render(){
       <div class="card-main">
         <h3>${highlight(r.title || '（無題）', q)}</h3>
         <div class="meta">
-          ${r.genre ? `<span class="badge">${esc(genreLabel(r.genre))}</span>` : ''}
+          ${kindOf(r) === 'out' ? '<span class="badge">外食</span>' : ''}${genresOf(r).map(k => `<span class="badge">${esc(genreLabel(k))}</span>`).join('')}
           ${r.country ? `<span>${esc(NAME_OF[r.country] || '')}</span>` : ''}
           ${r.date ? `<span>${esc(r.date)}</span>` : ''}
           ${r.images?.length ? `<span>📷 ${r.images.length}</span>` : ''}
@@ -926,7 +974,7 @@ function openDetail(id){
   $('detailBody').innerHTML = `
     <h2 class="rc-title">${esc(r.title || '（無題）')}</h2>
     <div class="rc-meta">
-      ${r.genre ? `<span class="badge">${esc(genreLabel(r.genre))}</span>` : ''}
+      ${kindOf(r) === 'out' ? '<span class="badge">外食</span>' : ''}${genresOf(r).map(k => `<span class="badge">${esc(genreLabel(k))}</span>`).join('')}
       ${r.country ? `<span>${esc(NAME_OF[r.country] || '')}</span>` : ''}
       ${r.date ? `<span>${esc(r.date)}</span>` : ''}
     </div>
@@ -966,7 +1014,9 @@ function openEditor(id){
   $('editorTtl').textContent = r ? 'Edit' : 'New';
   $('btnDelete').style.display = r ? 'block' : 'none';
   $('fTitle').value = r?.title || '';
-  fillGenreSelect(r?.genre ?? '');
+  draftGenres = r ? [...genresOf(r)] : [];
+  draftKind = r ? kindOf(r) : 'home';
+  drawKindPick(); drawGenrePick();
   $('fBrand').value = r?.brand || '';
   $('fPlace').value = r?.place || '';
   $('fInsta').value = r?.insta || '';
@@ -988,7 +1038,7 @@ async function save(){
   const rec = {
     id: editingId || ('r' + Date.now() + Math.random().toString(36).slice(2,6)),
     title,
-    genre: $('fGenre').value,
+    genre: draftGenres[0] || '', genres: [...draftGenres], kind: draftKind,
     brand: $('fBrand').value.trim(),
     place: $('fPlace').value.trim(),
     insta: $('fInsta').value.trim(),
@@ -997,6 +1047,7 @@ async function save(){
     links: [...$('linkRows').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean),
     images: draftImages, updated: Date.now()
   };
+  draftGenres.forEach(k => { if(!GENRE_OF[k] && !loadCustomGenres().includes(k)) setCustomGenre(k, false, true); });
   await idbPut(rec); recipes = await idbAll();
   await pushToWorker(recipes);
   closeOverlay('editor'); closeOverlay('detail');
@@ -1177,16 +1228,18 @@ function guessCountry(v){
   for(const [w, k] of Object.entries(COUNTRY_ALIAS)){ if(v.includes(w)) return k; }
   return 'xx';
 }
+/* 1つ分の名前を読み替える。登録がない名前はそのまま返す（保存時にジャンルへ追加） */
 function guessGenre(v){
-  v = (v || '').trim(); if(!v) return null;
+  v = (v || '').trim().slice(0, 20); if(!v) return null;
   for(const [k, name] of GENRES){ if(v === name || v === k) return k; }
-  const own = allGenres().find(g => g.custom && g.label === v); if(own) return own.key;
-  if(/ドリンク|お酒|酒|カクテル|飲|drink/i.test(v)) return 'drink';
-  if(/菓子|デザート|スイーツ|おやつ|sweets/i.test(v)) return 'sweets';
-  if(/パン|bread/i.test(v)) return 'bread';
-  if(/仕込|保存|作り置|常備|ソース|タレ|prep/i.test(v)) return 'prep';
-  if(/料理|おかず|主菜|副菜|麺|パスタ|ご飯|丼|弁当|dish/i.test(v)) return 'dish';
-  return 'other';
+  if(/^(ドリンク|お酒|酒|カクテル|drink)$/i.test(v)) return 'drink';
+  if(/^(菓子|デザート|スイーツ|おやつ|sweets)$/i.test(v)) return 'sweets';
+  if(/^(仕込み|保存食|作り置き|常備菜|prep)$/i.test(v)) return 'prep';
+  return v;
+}
+/* 「パン、イタリアン」のような区切り書き（「・」はジャンル名に使うので区切らない） */
+function guessGenres(v){
+  return [...new Set(String(v || '').split(/[、,，\/／]/).map(guessGenre).filter(Boolean))];
 }
 function normDate(v){
   const m = (v || '').match(/(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})/);
@@ -1208,15 +1261,16 @@ function parseMd(text){
     steps: /^(作り方|工程|手順|レシピ|steps|method)/i,
     notes: /^(メモ|気づき|備考|ポイント|コツ|notes?)/i
   };
-  const META = /^\s*(?:[-*]\s*)?(?:\*\*)?(ジャンル|国\s*[/／・]\s*地域|国・地域|国|地域|作った日|仕込み日|日付)(?:\*\*)?\s*[:：]/;
+  const META = /^\s*(?:[-*]\s*)?(?:\*\*)?(ジャンル|国\s*[/／・]\s*地域|国・地域|国|地域|区分|作った日|仕込み日|日付)(?:\*\*)?\s*[:：]/;
 
   // メタ情報（1行にまとめて書かれていても拾う）
   const metaOf = (label) => {
-    const re = new RegExp('(?:' + label + ')\\s*[:：]\\s*(.+?)(?=\\s+(?:ジャンル|国\\s*[/／・]\\s*地域|国・地域|作った日|仕込み日)\\s*[:：]|$)');
+    const re = new RegExp('(?:' + label + ')\\s*[:：]\\s*(.+?)(?=\\s+(?:ジャンル|区分|国\\s*[/／・]\\s*地域|国・地域|作った日|仕込み日)\\s*[:：]|$)');
     for(const l of lines){ const m = l.replace(/\*\*/g,'').match(re); if(m) return m[1].trim(); }
     return '';
   };
-  const g = metaOf('ジャンル');                     if(g)  rec.genre = guessGenre(g);
+  const g = metaOf('ジャンル');                     if(g)  rec.genres = guessGenres(g);
+  const kd = metaOf('区分');                         if(kd) rec.kind = /外食/.test(kd) ? 'out' : 'home';
   const c = metaOf('国\\s*[/／・]\\s*地域|国・地域|国'); if(c){ const k = guessCountry(c); if(k !== null) rec.country = k; }
   const d = normDate(metaOf('作った日|仕込み日|日付'));  if(d)  rec.date = d;
 
@@ -1241,7 +1295,7 @@ function parseMd(text){
   }
   // タイトルがない（装飾なしコピー）→ 最初の意味のある行
   if(!rec.title){
-    const first = buckets.head.find(l => l.trim() && !META.test(l) && !/^(ジャンル|国|作った日)/.test(l.trim()));
+    const first = buckets.head.find(l => l.trim() && !META.test(l) && !/^(ジャンル|区分|国|作った日)/.test(l.trim()));
     if(first) rec.title = first.trim().replace(/^#+\s*/,'');
   }
 
@@ -1295,7 +1349,8 @@ async function importMdText(text, {intoOpenEditor = false} = {}){
     await new Promise(r => setTimeout(r, 30));
   }
   if(rec.title)       $('fTitle').value       = rec.title;
-  if(rec.genre)       $('fGenre').value       = rec.genre;
+  if(rec.genres?.length){ draftGenres = rec.genres; drawGenrePick(); }
+  if(rec.kind){ draftKind = rec.kind; drawKindPick(); }
   if(rec.country != null && rec.country !== undefined) $('fCountry').value = rec.country;
   if(rec.date)        $('fDate').value        = rec.date;
   if(rec.ingredients) $('fIngredients').value = rec.ingredients;
@@ -1420,16 +1475,6 @@ $('emptyIcon').innerHTML = EMPTY_ICONS[Math.floor(Math.random() * EMPTY_ICONS.le
 
 document.title = `${SITE_NAME} — 料理記録`;
 [['','— 未選択 —']].concat(COUNTRIES).forEach(([code,name]) => { const o = document.createElement('option'); o.value = code; o.textContent = name; $('fCountry').appendChild(o); });
-fillGenreSelect('');
-$('fGenre').addEventListener('change', e => {
-  const sel = e.target;
-  if(sel.value !== '__add'){ sel._prev = sel.value; return; }
-  const name = prompt('新しいジャンルの名前（例: 焼肉 / イタリアン / カフェ）');
-  const key = addCustomGenre(name);
-  fillGenreSelect(key || sel._prev || '');
-  if(key) toast(`ジャンル「${key}」を追加しました`);
-});
-
 const menu = $('menu');
 $('btnMenu').onclick = e => { e.stopPropagation(); menu.classList.toggle('open'); };
 document.addEventListener('click', e => {
