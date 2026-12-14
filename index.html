@@ -1029,7 +1029,7 @@ function render(){
   $('empty').style.display = 'none';
   hits.forEach(r => {
     const el = document.createElement('article'); el.className = 'card';
-    const cover = r.images?.[0]?.data;
+    const cover = r.images?.find(im => im.data)?.data;
     const firstIng = (r.ingredients||'').split('\n').filter(Boolean).slice(0,4).join(' · ');
     el.innerHTML = `
       ${cover ? `<img class="thumb" src="${cover}" alt="">` : `<div class="thumb-ph"><svg viewBox="0 0 40 40" width="26" height="26" fill="none"><circle cx="20" cy="17" r="11" stroke="#b3a892" stroke-width="2.4"/><path d="M20 28 L20 34 M14 34 H26" stroke="#b3a892" stroke-width="2.4" stroke-linecap="round"/></svg></div>`}
@@ -1169,7 +1169,7 @@ function openDetail(id){
     ${r.steps ? `<h4 class="sec">工程 <span class="en">Method</span><button type="button" class="secbtn" id="btnCook">🍳 調理モード</button></h4><div class="pre">${esc(r.steps)}</div>` : ''}
     ${r.notes ? `<h4 class="sec">メモ <span class="en">Notes</span></h4><div class="pre">${starify(r.notes)}</div>` : ''}
     ${links.length ? `<h4 class="sec">参考 <span class="en">References</span></h4><ul class="links">${links.map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(linkLabel(u))}</a></li>`).join('')}</ul>` : ''}
-    ${r.images?.length ? `<h4 class="sec">写真 <span class="en">Photos</span></h4><div class="gallery">${r.images.map(im => `<figure><img src="${im.data}" alt="">${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}`;
+    ${r.images?.length ? `<h4 class="sec">写真 <span class="en">Photos</span></h4><div class="gallery">${r.images.filter(im => im.data).map(im => `<figure><img src="${im.data}" alt="">${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}`;
   document.querySelectorAll('#scaleBar button').forEach(b => b.onclick = () => drawScaled(r, Number(b.dataset.k)));
   if($('btnCook')) $('btnCook').onclick = () => openCook(r);
   if($('btnWishDone')) $('btnWishDone').onclick = () => {
@@ -1716,15 +1716,46 @@ $('workerNote').innerHTML = WORKER
   ? `Worker: <code>${esc(WORKER)}</code> を使用中。URLを入れて取り込むとページを解析します。`
   : `URL取り込みには Cloudflare Worker が必要です。コード冒頭の <code>const WORKER = ''</code> にWorkerのURLを入れてください。未設定でも下の貼り付け方式は動きます。`;
 
-/* ══════════════ Worker同期 ══════════════ */
+/* ══════════════ Worker同期 ══════════════
+   写真は1枚ずつ「img_<中身から作った名札>」というキーで別に保存し、
+   レシピの一覧（key=recipes）には名札（ref）だけを書いて送る。
+   送ったことのある名札は端末に覚えておき、新しい写真だけ送る */
+const IMG_SENT_KEY = 'log.imgSent';
+function sentSet(){ try{ return new Set(JSON.parse(localStorage.getItem(IMG_SENT_KEY) || '[]')); }catch{ return new Set(); } }
+function saveSent(set){ try{ localStorage.setItem(IMG_SENT_KEY, JSON.stringify([...set])); }catch{} }
+async function imgRef(data){
+  try{
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data));
+    return 'img_' + [...new Uint8Array(buf)].slice(0, 12).map(x => x.toString(16).padStart(2, '0')).join('');
+  }catch{ return 'img_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+}
+/* 名札がまだない写真に付ける（更新日時は変えない） */
+async function ensureRefs(recs){
+  for(const r of recs){
+    let changed = false;
+    for(const im of (r.images || [])){ if(im.data && !im.ref){ im.ref = await imgRef(im.data); changed = true; } }
+    if(changed) await idbPut(r);
+  }
+}
 async function pushToWorker(recs){
   if(!WORKER) return;
   try{
+    await ensureRefs(recs);
+    const sent = sentSet();
+    for(const r of recs) for(const im of (r.images || [])){
+      if(!im.ref || !im.data || sent.has(im.ref)) continue;
+      const res = await fetch(WORKER + '?key=' + encodeURIComponent(im.ref), {
+        method: 'PUT', headers: {'Content-Type': 'text/plain'}, body: im.data
+      });
+      if(!res.ok) throw new Error('写真の送信に失敗 ' + res.status);   // 写真が届くまで一覧は送らない
+      sent.add(im.ref); saveSent(sent);
+    }
+    const slim = recs.filter(r => r.id !== SETTINGS_ID).map(r => r.images?.length
+      ? {...r, images: r.images.map(im => im.ref ? {ref: im.ref, caption: im.caption || ''} : im)} : r);
     await fetch(WORKER + '?key=recipes', {
       method: 'PUT',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify([...recs.filter(r => r.id !== SETTINGS_ID),
-        {id: SETTINGS_ID, updated: Date.now(), customGenres: cgStore()}])
+      body: JSON.stringify([...slim, {id: SETTINGS_ID, updated: Date.now(), customGenres: cgStore()}])
     });
   }catch(e){ console.warn('Worker push失敗', e); }
 }
@@ -1740,6 +1771,24 @@ async function pullFromWorker(){
     return data.filter(r => r && r.id !== SETTINGS_ID);
   }catch(e){ console.warn('Worker pull失敗', e); return null; }
 }
+/* 名札だけの写真に中身を入れる。端末にあればそれを使い、なければWorkerから取ってくる */
+async function fillImages(recs, have){
+  const sent = sentSet(); let missing = 0;
+  for(const r of recs) for(const im of (r.images || [])){
+    if(im.data || !im.ref) continue;
+    let d = have.get(im.ref);
+    if(!d){
+      try{
+        const res = await fetch(WORKER + '?key=' + encodeURIComponent(im.ref));
+        const t = res.ok ? await res.text() : '';
+        if(t.startsWith('data:image')) d = t;
+      }catch{}
+    }
+    if(d){ im.data = d; have.set(im.ref, d); sent.add(im.ref); } else missing++;
+  }
+  saveSent(sent);
+  return missing;
+}
 
 (async () => {
   db = await openDB();
@@ -1753,6 +1802,10 @@ async function pullFromWorker(){
         if(i < 0) merged.push(r);
         else if((r.updated||0) > (merged[i].updated||0)) merged[i] = r;
       }
+      const have = new Map();
+      local.forEach(r => (r.images || []).forEach(im => { if(im.ref && im.data) have.set(im.ref, im.data); }));
+      const missing = await fillImages(merged, have);
+      if(missing) toast(`写真${missing}枚を読み込めませんでした。次に開いたときに再度試します`);
       for(const r of merged) await idbPut(r);
       recipes = await idbAll();
       await pushToWorker(recipes);
