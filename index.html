@@ -716,9 +716,9 @@ const GENRES = [
 const GENRE_OF = Object.fromEntries(GENRES);
 let genreFilter = '';
 let kindFilter = '';
-let draftGenres = [], draftKind = 'home', draftWish = false;
-/* 作りたいリスト（wish:true）は、普段の一覧・件数には混ぜない */
-const inKind = r => kindFilter === 'wish' ? !!r.wish : (!r.wish && (!kindFilter || kindOf(r) === kindFilter));
+let draftGenres = [], draftKind = 'home', draftWish = false, dateBeforeWish = '';
+/* 「すべて」は作りたいも含めた全部。「作りたい」は作りたいだけ。「手作り」「外食」は作ったものだけ */
+const inKind = r => kindFilter === 'wish' ? !!r.wish : !kindFilter ? true : (!r.wish && kindOf(r) === kindFilter);
 const KINDS = [['home','手作り'],['out','外食']];
 const KIND_OF = Object.fromEntries(KINDS);
 /* 複数ジャンルは genres に持つ。genre（先頭の1つ）は古い記録・古い版との互換用 */
@@ -779,8 +779,15 @@ function pickChip(box, label, on, onclick, extra){
 }
 function drawKindPick(){
   const box = $('fKind'); box.innerHTML = '';
-  KINDS.forEach(([k,l]) => pickChip(box, l, !draftWish && draftKind === k, () => { draftKind = k; draftWish = false; drawKindPick(); }));
-  pickChip(box, '🔖 作りたい', draftWish, () => { draftWish = true; draftKind = 'home'; drawKindPick(); });
+  /* 作りたいにすると作った日を空にする。手作り・外食に戻したら、元の日付（なければ今日）を入れ直す */
+  KINDS.forEach(([k,l]) => pickChip(box, l, !draftWish && draftKind === k, () => {
+    if(draftWish && !$('fDate').value.trim()) $('fDate').value = dateBeforeWish || today();
+    draftKind = k; draftWish = false; drawKindPick();
+  }));
+  pickChip(box, '🔖 作りたい', draftWish, () => {
+    if(!draftWish){ dateBeforeWish = $('fDate').value.trim(); $('fDate').value = ''; }
+    draftWish = true; draftKind = 'home'; drawKindPick();
+  });
 }
 function drawGenrePick(){
   const box = $('fGenres'); box.innerHTML = '';
@@ -991,10 +998,10 @@ function render(){
   $('searchwrap').classList.toggle('has', !!q);
   const hits = recipes.filter(r => matches(r,q)).sort((a,b) => (b.updated||0)-(a.updated||0));
   renderChips();
-  const done = recipes.filter(r => !r.wish).length;
+  const wishN = recipes.filter(r => r.wish).length;
   $('count').textContent = kindFilter === 'wish' ? `作りたい ${hits.length} 件`
-                         : (q || genreFilter || kindFilter) ? `${hits.length} / ${done} 件`
-                         : `${done} 件の記録`;
+                         : (q || genreFilter || kindFilter) ? `${hits.length} / ${recipes.length} 件`
+                         : `${recipes.length} 件の記録` + (wishN ? `（うち作りたい ${wishN}）` : '');
   const list = $('list'); list.innerHTML = '';
   if(!hits.length){
     $('empty').style.display = 'block';
@@ -1014,7 +1021,7 @@ function render(){
       <div class="card-main">
         <h3>${highlight(r.title || '（無題）', q)}</h3>
         <div class="meta">
-          ${r.wish ? `<span class="badge wish">🔖 作りたい</span>${r.links?.[0] ? `<span>${esc(linkLabel(r.links[0]))}</span>` : ''}` : ''}
+          ${r.wish ? `<span class="badge wish">🔖 作りたい</span>${r.links?.[0] ? `<span>${esc(linkShort(r.links[0]))}</span>` : ''}` : ''}
           ${r.wish ? '' : kindOf(r) === 'out' ? '<span class="badge">外食</span>' : ''}${genresOf(r).map(k => `<span class="badge">${esc(genreLabel(k))}</span>`).join('')}
           ${r.country ? `<span>${esc(NAME_OF[r.country] || '')}</span>` : ''}
           ${r.date ? `<span>${esc(r.date)}</span>` : ''}
@@ -1095,6 +1102,12 @@ $('cookText').onclick = e => { const b = e.currentTarget.getBoundingClientRect()
 $('cookIngBtn').onclick = () => $('cookIng').classList.toggle('open');
 
 /* ══════════════ 作りたいリスト ══════════════ */
+/* カードに出す短い名前（知っているサイトは名前、それ以外はドメインだけ） */
+function linkShort(url){
+  const l = linkLabel(url);
+  if(l !== url) return l;
+  try{ return new URL(url).hostname.replace(/^www\./, ''); }catch{ return url; }
+}
 /* 料理名が空のときの仮の名前（YouTube → 「YouTubeのレシピ」、その他はサイト名） */
 function wishName(url){
   const l = linkLabel(url);
@@ -1182,13 +1195,13 @@ function openEditor(id){
   $('fTitle').value = r?.title || '';
   draftGenres = r ? [...genresOf(r)] : [];
   draftKind = r ? kindOf(r) : 'home';
-  draftWish = !!r?.wish;
+  draftWish = !!r?.wish; dateBeforeWish = '';
   drawKindPick(); drawGenrePick();
   $('fBrand').value = r?.brand || '';
   $('fPlace').value = r?.place || '';
   $('fInsta').value = r?.insta || '';
   $('fCountry').value = r?.country ?? '';
-  $('fDate').value = r?.date || today();
+  $('fDate').value = r?.wish ? '' : (r?.date || today());
   $('fIngredients').value = r?.ingredients || '';
   $('fSteps').value = r?.steps || '';
   $('fNotes').value = r?.notes || '';
@@ -1422,6 +1435,7 @@ async function importMdText(text, {intoOpenEditor = false} = {}){
   if(rec.kind){ draftKind = rec.kind; draftWish = !!rec.wish; drawKindPick(); }
   if(rec.country != null && rec.country !== undefined) $('fCountry').value = rec.country;
   if(rec.date)        $('fDate').value        = rec.date;
+  if(draftWish)       $('fDate').value        = '';
   if(rec.ingredients) $('fIngredients').value = rec.ingredients;
   if(rec.steps)       $('fSteps').value       = rec.steps;
   if(rec.notes)       $('fNotes').value       = rec.notes;
