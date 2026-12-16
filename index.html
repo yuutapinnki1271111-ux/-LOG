@@ -421,7 +421,7 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
     </label>
 
     <div class="f">
-      <span class="lbx">区分</span>
+      <span class="lbx">区分 <span class="hint">「作りたい」は、まだ作っていないレシピ</span></span>
       <div class="pickrow" id="fKind"></div>
     </div>
 
@@ -779,7 +779,8 @@ function pickChip(box, label, on, onclick, extra){
 }
 function drawKindPick(){
   const box = $('fKind'); box.innerHTML = '';
-  KINDS.forEach(([k,l]) => pickChip(box, l, draftKind === k, () => { draftKind = k; drawKindPick(); }));
+  KINDS.forEach(([k,l]) => pickChip(box, l, !draftWish && draftKind === k, () => { draftKind = k; draftWish = false; drawKindPick(); }));
+  pickChip(box, '🔖 作りたい', draftWish, () => { draftWish = true; draftKind = 'home'; drawKindPick(); });
 }
 function drawGenrePick(){
   const box = $('fGenres'); box.innerHTML = '';
@@ -1150,7 +1151,7 @@ function openDetail(id){
   document.querySelectorAll('#scaleBar button').forEach(b => b.onclick = () => drawScaled(r, Number(b.dataset.k)));
   if($('btnCook')) $('btnCook').onclick = () => openCook(r);
   if($('btnWishDone')) $('btnWishDone').onclick = () => {
-    openEditor(r.id); draftWish = false; $('fDate').value = today();
+    openEditor(r.id); draftWish = false; drawKindPick(); $('fDate').value = today();
     toast('作った内容を書いて保存すると、記録に移ります');
   };
   $('detail').classList.add('open'); $('detail').scrollTop = 0; pushOverlay('detail');
@@ -1208,7 +1209,7 @@ async function save(){
     brand: $('fBrand').value.trim(),
     place: $('fPlace').value.trim(),
     insta: $('fInsta').value.trim(),
-    country: $('fCountry').value, date: $('fDate').value.trim(),
+    country: $('fCountry').value, date: draftWish ? '' : $('fDate').value.trim(),
     ingredients: $('fIngredients').value, steps: $('fSteps').value, notes: $('fNotes').value,
     links: [...$('linkRows').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean),
     images: draftImages, updated: Date.now()
@@ -1217,7 +1218,8 @@ async function save(){
   await idbPut(rec); recipes = await idbAll();
   await pushToWorker(recipes);
   closeOverlay('editor'); closeOverlay('detail');
-  render(); toast('保存しました');
+  if(rec.wish) kindFilter = 'wish'; else if(kindFilter === 'wish') kindFilter = '';   // 移した先の一覧に切り替える
+  render(); toast(rec.wish ? '作りたいリストに入れました' : '保存しました');
   return rec.id;
 }
 
@@ -1334,7 +1336,10 @@ function parseMd(text){
     return '';
   };
   const g = metaOf('ジャンル');                     if(g)  rec.genres = guessGenres(g);
-  const kd = metaOf('区分');                         if(kd) rec.kind = /外食/.test(kd) ? 'out' : 'home';
+  const kd = metaOf('区分');                         if(kd){
+    if(/作りたい|未作成|wish/i.test(kd)){ rec.wish = true; rec.kind = 'home'; }
+    else rec.kind = /外食/.test(kd) ? 'out' : 'home';
+  }
   const c = metaOf('国\\s*[/／・]\\s*地域|国・地域|国'); if(c){ const k = guessCountry(c); if(k !== null) rec.country = k; }
   const d = normDate(metaOf('作った日|仕込み日|日付'));  if(d)  rec.date = d;
 
@@ -1414,7 +1419,7 @@ async function importMdText(text, {intoOpenEditor = false} = {}){
   }
   if(rec.title)       $('fTitle').value       = rec.title;
   if(rec.genres?.length){ draftGenres = rec.genres; drawGenrePick(); }
-  if(rec.kind){ draftKind = rec.kind; drawKindPick(); }
+  if(rec.kind){ draftKind = rec.kind; draftWish = !!rec.wish; drawKindPick(); }
   if(rec.country != null && rec.country !== undefined) $('fCountry').value = rec.country;
   if(rec.date)        $('fDate').value        = rec.date;
   if(rec.ingredients) $('fIngredients').value = rec.ingredients;
