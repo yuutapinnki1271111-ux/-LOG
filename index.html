@@ -314,6 +314,25 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
 .scalebar button.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .scaled{color:var(--ember);font-weight:600}
 .maplink{display:inline-block;margin-left:8px;font-size:12px;color:var(--ember);text-decoration:none;border:1px solid #e6c3b4;border-radius:12px;padding:1px 9px}
+/* 作り方の切り替えと＋α */
+.swbox{margin:18px 0 4px;padding:14px 14px 15px;border:1px solid var(--line);border-radius:var(--r);background:var(--field)}
+.swbox h5{margin:0 0 9px;font-size:12.5px;font-weight:600;color:var(--ink-soft)}
+.swbox h5 + .swrow{margin-bottom:15px}
+.swbox .swrow:last-child{margin-bottom:0}
+.swrow{display:flex;flex-wrap:wrap;gap:8px}
+.swrow button{border:1px solid var(--line);border-radius:20px;background:var(--paper);padding:9px 15px;font-size:14px;line-height:1.35;color:var(--ink);font-family:inherit;text-align:left}
+.swrow.one button{flex:1 1 130px;text-align:center;border-radius:var(--r)}
+.swrow button.on{background:var(--ember);border-color:var(--ember);color:#fff}
+.swrow button:disabled{opacity:.45}
+.vl .plus{background:#f8e9e1;border-radius:4px;padding:1px 7px;margin:1px -7px}
+.vcard{border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-top:10px;background:var(--paper2)}
+.vcard .top{display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:14px;margin-bottom:8px}
+.vcard .top button,.vstep button{border:1px solid var(--line);border-radius:var(--r);background:var(--paper);color:var(--ink-soft);padding:6px 11px;font-size:12.5px}
+.vcard .cap2{display:block;font-size:12px;color:var(--ink-soft);margin:12px 0 5px}
+.vstep{display:grid;grid-template-columns:1fr 38px;gap:6px;margin-bottom:10px}
+.vstep select{grid-column:1;min-width:0;width:100%}
+.vstep textarea{grid-column:1/-1;min-height:58px}
+.vstep button{padding:0}
 .secbtn{margin-left:auto;border:1px solid var(--line);border-radius:16px;background:none;padding:4px 12px;font-size:12.5px;color:var(--ink);font-family:inherit;letter-spacing:0;text-transform:none}
 .badge.wish{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 /* 調理モード */
@@ -458,6 +477,11 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
       <input type="text" id="fDate" placeholder="2026-08-07">
     </label>
 
+    <label class="f" id="vNameWrap" style="display:none">
+      <span class="lb">作り方Aの名前 <span class="hint">切り替えボタンに出ます</span></span>
+      <input type="text" id="fVname" placeholder="丸型18cm">
+    </label>
+
     <label class="f">
       <span class="lb">材料 <span class="hint">1行1つ。検索対象になります</span></span>
       <textarea id="fIngredients" placeholder="豚肩ロース 1kg&#10;コーラ 300ml&#10;クミン 小さじ2"></textarea>
@@ -467,6 +491,18 @@ textarea.dragover{border-color:var(--ember);box-shadow:0 0 0 3px #f1d9cc}
       <span class="lb">工程 <span class="hint">会話からドラッグ＆ドロップで貼り付け可</span></span>
       <textarea id="fSteps" style="min-height:210px" placeholder="1. 肉と水・コーラを鍋に入れ沸騰させアクを取る&#10;2. アクを取り切ってからスパイスを加える&#10;3. 弱火で2時間…"></textarea>
     </label>
+
+    <div class="f" style="margin-top:20px">
+      <span class="lbx">作り方の切り替え <span class="hint">型ちがい・道具ちがいなど。上の材料と工程が「作り方A」になります</span></span>
+      <div id="altRows"></div>
+      <button class="btn ghost" type="button" id="btnAddAlt" style="margin-top:8px">＋ 別の作り方を足す</button>
+    </div>
+
+    <div class="f" style="margin-top:20px">
+      <span class="lbx" style="text-transform:none">＋αでおいしくする <span class="hint">オン・オフできる材料と工程</span></span>
+      <div id="optRows"></div>
+      <button class="btn ghost" type="button" id="btnAddOpt" style="margin-top:8px">＋αを足す</button>
+    </div>
 
     <label class="f">
       <span class="lb">メモ・気づき</span>
@@ -1089,7 +1125,9 @@ function matches(r, q){
   if(!inKind(r)) return false;
   if(!q) return true;
   const hay = [
-    r.title, r.ingredients, r.steps, r.notes,
+    r.title, r.ingredients, r.steps, r.notes, r.vname,
+    ...(r.alts || []).flatMap(a => [a.name, a.ingredients, a.steps]),
+    ...(r.opts || []).flatMap(o => [o.name, o.ingredients, ...(o.steps || []).map(x => x.t)]),
     r.brand, r.place, r.insta,
     NAME_OF[r.country] || '', genresOf(r).map(genreLabel).join(' '), KIND_OF[kindOf(r)]
   ].join(' ');
@@ -1199,6 +1237,7 @@ function scaleIngredients(text, k){
   const t = String(text).replace(/[０-９．／]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
   if(k === 1) return esc(text);
   return t.split('\n').map(line => {
+    if(line.startsWith('【＋ ')) return esc(line);   // ＋αの見出しは倍率をかけない
     const parts = line.split(/(\d+\s*\/\s*\d+|\d+(?:\.\d+)?)/);
     return parts.map((p, i) => {
       if(i % 2 === 0) return esc(p);
@@ -1207,10 +1246,62 @@ function scaleIngredients(text, k){
     }).join('');
   }).join('\n');
 }
+/* ══════════════ 作り方の切り替えと＋α ══════════════
+   作り方A＝いつもの材料・工程（r.ingredients / r.steps、名前は r.vname）
+   作り方B以降＝ r.alts [{name, ingredients, steps}]
+   ＋α＝ r.opts [{name, ingredients, steps:[{v, n, m, t}]}]
+     v: 0＝A 1＝B…（nullはどれでも） n: 工程の番号 m: after＝のあと / replace＝のかわり / end＝最後 */
+const vLetter = i => String.fromCharCode(65 + i);
+const splitSteps = t => String(t || '').split('\n').map(x => x.trim().replace(/^(?:\d+\s*[\.．、)）]|[①-⑳])\s*/, '')).filter(Boolean);
+const hasSwitch = r => !!(r.alts?.length || r.opts?.length);
+const variantsOf = r => [{name: r.vname || '', ingredients: r.ingredients || '', steps: r.steps || ''}, ...(r.alts || [])];
+const V_PREFIX = /^([A-Z](?:\s*[・,、\/]?\s*[A-Z])*)\s*[:：]\s*/;
+function optIngredients(o, v){
+  return String(o.ingredients || '').split('\n').map(l => l.trim()).filter(Boolean).flatMap(l => {
+    const m = l.match(V_PREFIX);
+    return !m ? [l] : m[1].includes(vLetter(v)) ? [l.slice(m[0].length)] : [];
+  });
+}
+const optSteps = (o, v) => (o.steps || []).filter(x => x.t && (x.v == null || x.v === v));
+const optWorks = (o, v) => optIngredients(o, v).length + optSteps(o, v).length > 0;
+/* 選んだ作り方と＋αから、材料と工程を組み立てる。add:true が足した行 */
+function composeRecipe(r, v, on){
+  const base = variantsOf(r)[v], picked = (r.opts || []).filter((o, i) => on.has(i) && optWorks(o, v));
+  const ing = base.ingredients ? base.ingredients.split('\n').map(t => ({t})) : [];
+  picked.forEach(o => { const l = optIngredients(o, v); if(l.length) ing.push({t: `【＋ ${o.name}】`, add: true, head: true}, ...l.map(t => ({t, add: true}))); });
+  const main = splitSteps(base.steps), all = picked.flatMap(o => optSteps(o, v)), n = main.length, steps = [];
+  const at = (m, i) => all.filter(x => x.m === m && x.n === i).map(x => ({t: x.t, add: true}));
+  steps.push(...at('after', 0));
+  main.forEach((t, i) => {
+    const re = at('replace', i + 1);
+    steps.push(re.length ? {t: re.map(x => x.t).join(' ／ '), add: true} : {t}, ...at('after', i + 1));
+  });
+  all.filter(x => x.m === 'end' || x.n > n).forEach(x => steps.push({t: x.t, add: true}));   // 番号が工程の数を超えたものは最後へ
+  return {ing, steps};
+}
+const vLines = (list, html) => list.map(x => `<div>${x.add ? `<div class="plus">${html(x)}</div>` : html(x) || '<br>'}</div>`).join('');
+let curV = 0, curOn = new Set();
+/* 倍率・調理モードに渡す「いま選んでいる形」のレシピ */
+function currentRecipe(r){
+  if(!hasSwitch(r)) return r;
+  const c = composeRecipe(r, curV, curOn);
+  return {...r, ingredients: c.ing.map(x => x.t).join('\n'), steps: c.steps.map((x, i) => `${i + 1}. ${x.t}`).join('\n')};
+}
+function drawSwitch(r){
+  const vs = variantsOf(r), c = composeRecipe(r, curV, curOn);
+  $('swBox').innerHTML = (vs.length > 1 ? `<h5>作り方を選ぶ</h5><div class="swrow one">${vs.map((a, i) =>
+      `<button type="button" data-v="${i}" class="${i === curV ? 'on' : ''}" aria-pressed="${i === curV}">${esc(a.name || '作り方' + vLetter(i))}</button>`).join('')}</div>` : '')
+    + (r.opts?.length ? `<h5>＋αでおいしくする</h5><div class="swrow">${r.opts.map((o, i) => { const ok = optWorks(o, curV), on = ok && curOn.has(i);
+      return `<button type="button" data-o="${i}" class="${on ? 'on' : ''}" aria-pressed="${on}" ${ok ? '' : 'disabled'}>${on ? '✓ ' : '＋ '}${esc(o.name || '（名前なし）')}</button>`; }).join('')}</div>` : '');
+  $('swBox').querySelectorAll('[data-v]').forEach(b => b.onclick = () => { curV = Number(b.dataset.v); drawSwitch(r); });
+  $('swBox').querySelectorAll('[data-o]').forEach(b => b.onclick = () => { const i = Number(b.dataset.o); curOn.has(i) ? curOn.delete(i) : curOn.add(i); drawSwitch(r); });
+  drawScaled(r, curScale);
+  $('stepBox').innerHTML = vLines(c.steps.map((x, i) => ({...x, t: `${i + 1}. ${x.t}`})), x => esc(x.t));
+}
 let curScale = 1;
 function drawScaled(r, k){
   curScale = k;
-  $('ingBox').innerHTML = scaleIngredients(r.ingredients, k);
+  $('ingBox').innerHTML = hasSwitch(r) ? vLines(composeRecipe(r, curV, curOn).ing, x => x.head ? esc(x.t) : scaleIngredients(x.t, k)) : scaleIngredients(r.ingredients, k);
   document.querySelectorAll('#scaleBar button').forEach(b => b.classList.toggle('on', Number(b.dataset.k) === k));
 }
 
@@ -1293,7 +1384,9 @@ function openDetail(id){
   const r = recipes.find(x => x.id === id); if(!r) return;
   editingId = id;
   const links = (r.links||[]).filter(Boolean);
-  curScale = 1;
+  curScale = 1; curV = 0; curOn = new Set();
+  const sw = hasSwitch(r), any = k => r[k] || (r.alts || []).some(a => a[k]) || (sw && (r.opts || []).some(o => o[k]?.length));
+  const ingText = sw ? variantsOf(r).map(a => a.ingredients).concat((r.opts || []).map(o => o.ingredients)).join('\n') : r.ingredients;
   $('detailBody').innerHTML = `
     ${r.wish ? `<button class="btn solid" id="btnWishDone" style="width:100%;padding:12px;margin:0 0 6px">🍳 作ったので記録する</button>` : ''}
     <h2 class="rc-title">${esc(r.title || '（無題）')}</h2>
@@ -1307,15 +1400,17 @@ function openDetail(id){
       ${r.place ? `<dt>Place</dt><dd>${esc(r.place)}<a class="maplink" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.place)}" target="_blank" rel="noopener">📍 地図</a></dd>` : ''}
       ${r.insta ? `<dt>Instagram</dt><dd><a href="${esc(igUrl(r.insta))}" target="_blank" rel="noopener">${esc(r.insta)}</a></dd>` : ''}
     </dl>` : ''}
-    ${r.ingredients ? `<h4 class="sec">材料 <span class="en">Ingredients</span></h4>
-      ${/\d|[０-９]/.test(r.ingredients) ? `<div class="scalebar" id="scaleBar">${SCALES.map(([k,l]) => `<button type="button" data-k="${k}" class="${k===1?'on':''}">${l}</button>`).join('')}</div>` : ''}
-      <div class="pre" id="ingBox">${esc(r.ingredients)}</div>` : ''}
-    ${r.steps ? `<h4 class="sec">工程 <span class="en">Method</span><button type="button" class="secbtn" id="btnCook">🍳 調理モード</button></h4><div class="pre">${esc(r.steps)}</div>` : ''}
+    ${sw ? '<div class="swbox" id="swBox"></div>' : ''}
+    ${any('ingredients') ? `<h4 class="sec">材料 <span class="en">Ingredients</span></h4>
+      ${/\d|[０-９]/.test(ingText) ? `<div class="scalebar" id="scaleBar">${SCALES.map(([k,l]) => `<button type="button" data-k="${k}" class="${k===1?'on':''}">${l}</button>`).join('')}</div>` : ''}
+      <div class="pre${sw ? ' vl' : ''}" id="ingBox">${sw ? '' : esc(r.ingredients)}</div>` : ''}
+    ${any('steps') ? `<h4 class="sec">工程 <span class="en">Method</span><button type="button" class="secbtn" id="btnCook">🍳 調理モード</button></h4><div class="pre${sw ? ' vl' : ''}" id="stepBox">${sw ? '' : esc(r.steps)}</div>` : ''}
     ${r.notes ? `<h4 class="sec">メモ <span class="en">Notes</span></h4><div class="pre">${starify(r.notes)}</div>` : ''}
     ${links.length ? `<h4 class="sec">参考 <span class="en">References</span></h4><ul class="links">${links.map(u => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(linkLabel(u))}</a></li>`).join('')}</ul>` : ''}
     ${r.images?.length ? `<h4 class="sec">写真 <span class="en">Photos</span></h4><div class="gallery">${r.images.filter(im => im.data).map(im => `<figure><img src="${im.data}" alt="">${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ''}</figure>`).join('')}</div>` : ''}`;
   document.querySelectorAll('#scaleBar button').forEach(b => b.onclick = () => drawScaled(r, Number(b.dataset.k)));
-  if($('btnCook')) $('btnCook').onclick = () => openCook(r);
+  if($('btnCook')) $('btnCook').onclick = () => openCook(currentRecipe(r));
+  if(sw){ if(!$('ingBox')) $('swBox').insertAdjacentHTML('afterend','<div id="ingBox" hidden></div>'); if(!$('stepBox')) $('swBox').insertAdjacentHTML('afterend','<div id="stepBox" hidden></div>'); drawSwitch(r); }
   if($('btnWishDone')) $('btnWishDone').onclick = () => {
     openEditor(r.id); draftWish = false; drawKindPick(); $('fDate').value = today();
     toast('作った内容を書いて保存すると、記録に移ります');
@@ -1330,6 +1425,89 @@ function linkRow(val=''){
   d.querySelector('button').onclick = () => d.remove();
   $('linkRows').appendChild(d);
 }
+/* 作り方B以降と＋αの入力欄。入力した内容はその場で draftAlts / draftOpts に入れる */
+let draftAlts = [], draftOpts = [];
+const vCount = () => 1 + draftAlts.length;
+const stepsOfDraft = v => splitSteps(v === 0 ? $('fSteps').value : draftAlts[v - 1]?.steps);
+function posOptions(x){
+  const multi = vCount() > 1, cur = x.m === 'end' ? `${x.v ?? ''}|0|end` : `${x.v ?? (multi ? '' : 0)}|${x.n}|${x.m}`;
+  let h = '', found = false;
+  const opt = (val, label) => { if(val === cur) found = true; h += `<option value="${val}" ${val === cur ? 'selected' : ''}>${esc(label)}</option>`; };
+  for(let v = 0; v < vCount(); v++){
+    const L = multi ? vLetter(v) : '', st = stepsOfDraft(v), cut = t => t.length > 14 ? t.slice(0, 14) + '…' : t;
+    opt(`${v}|0|after`, `${L}：はじめに`.replace(/^：/, ''));
+    st.forEach((t, i) => { opt(`${v}|${i + 1}|after`, `${L}${i + 1}のあと（${cut(t)}）`); opt(`${v}|${i + 1}|replace`, `${L}${i + 1}のかわり（${cut(t)}）`); });
+    if(multi) opt(`${v}|0|end`, `${L}：最後`);
+  }
+  opt('|0|end', multi ? '最後（どの作り方でも）' : '最後');
+  if(!found && cur !== '|0|end'){ const [v, n, m] = cur.split('|'); opt(cur, m === 'end' ? '最後' : `${v === '' ? (multi ? 'どの作り方でも ' : '') : (multi ? vLetter(Number(v)) : '')}${n}の${m === 'after' ? 'あと' : 'かわり'}`); }
+  return h;
+}
+function removeAlt(i){            // 作り方を消したら、＋αの行き先も合わせてずらす
+  const v = i + 1; draftAlts.splice(i, 1);
+  draftOpts.forEach(o => {
+    o.steps = o.steps.filter(x => x.v !== v).map(x => x.v > v ? {...x, v: x.v - 1} : x);
+    o.ingredients = o.ingredients.split('\n').flatMap(l => {
+      const m = l.trim().match(V_PREFIX); if(!m) return [l];
+      const ls = [...m[1].matchAll(/[A-Z]/g)].map(c => c[0].charCodeAt(0) - 65).filter(c => c !== v).map(c => vLetter(c > v ? c - 1 : c));
+      return ls.length ? [`${ls.join('・')}: ${l.trim().slice(m[0].length)}`] : [];
+    }).join('\n');
+  });
+}
+function drawVariants(){
+  $('vNameWrap').style.display = draftAlts.length ? '' : 'none';
+  $('altRows').innerHTML = draftAlts.map((a, i) => `<div class="vcard" data-i="${i}">
+    <div class="top"><span>作り方${vLetter(i + 1)}</span><button type="button" data-del>削除</button></div>
+    <input type="text" data-k="name" placeholder="タルト型18cm" value="${esc(a.name)}" aria-label="作り方${vLetter(i + 1)}の名前">
+    <span class="cap2">材料（1行1つ）</span><textarea data-k="ingredients" aria-label="作り方${vLetter(i + 1)}の材料">${esc(a.ingredients)}</textarea>
+    <span class="cap2">工程（1行1手順）</span><textarea data-k="steps" style="min-height:150px" aria-label="作り方${vLetter(i + 1)}の工程">${esc(a.steps)}</textarea></div>`).join('');
+  $('altRows').querySelectorAll('.vcard').forEach(c => { const a = draftAlts[c.dataset.i];
+    c.querySelectorAll('[data-k]').forEach(el => { el.oninput = () => a[el.dataset.k] = el.value; if(el.dataset.k === 'steps') el.onchange = refreshPos; });
+    c.querySelector('[data-del]').onclick = async () => {
+      if((a.name || a.ingredients || a.steps) && !await confirmBox(`作り方「${a.name || vLetter(Number(c.dataset.i) + 1)}」を消しますか？`)) return;
+      removeAlt(Number(c.dataset.i)); drawVariants(); };
+  });
+  $('optRows').innerHTML = draftOpts.map((o, i) => `<div class="vcard" data-i="${i}">
+    <div class="top"><span>＋α ${i + 1}</span><button type="button" data-del>削除</button></div>
+    <input type="text" data-k="name" placeholder="生クリームでコク" value="${esc(o.name)}" aria-label="＋αの名前">
+    <span class="cap2">足す材料（1行1つ）${draftAlts.length ? '。作り方で分量が違うときは、行の頭に「A: 」「B: 」' : ''}</span>
+    <textarea data-k="ingredients" aria-label="足す材料">${esc(o.ingredients)}</textarea>
+    <span class="cap2">足す工程（入れる場所を選ぶ）</span>
+    ${o.steps.map((x, j) => `<div class="vstep" data-j="${j}"><select aria-label="入れる場所">${posOptions(x)}</select><button type="button" aria-label="この工程を消す">✕</button><textarea placeholder="生クリームを加えて混ぜる" aria-label="足す工程">${esc(x.t)}</textarea></div>`).join('')}
+    <button type="button" class="btn ghost" data-add>＋ 工程を足す</button></div>`).join('');
+  $('optRows').querySelectorAll('.vcard').forEach(c => { const i = Number(c.dataset.i), o = draftOpts[i];
+    c.querySelectorAll('[data-k]').forEach(el => el.oninput = () => o[el.dataset.k] = el.value);
+    c.querySelectorAll('.vstep').forEach(d => { const x = o.steps[d.dataset.j];
+      d.querySelector('select').onchange = e => { const [v, n, m] = e.target.value.split('|'); x.v = v === '' ? null : Number(v); x.n = Number(n); x.m = m; };
+      d.querySelector('textarea').oninput = e => x.t = e.target.value;
+      d.querySelector('button').onclick = () => { o.steps.splice(Number(d.dataset.j), 1); drawVariants(); }; });
+    c.querySelector('[data-add]').onclick = () => { o.steps.push({v: null, n: 0, m: 'end', t: ''}); drawVariants(); };
+    c.querySelector('[data-del]').onclick = async () => {
+      if((o.name || o.ingredients || o.steps.length) && !await confirmBox(`＋α「${o.name || i + 1}」を消しますか？`)) return;
+      draftOpts.splice(i, 1); drawVariants(); };
+  });
+}
+function refreshPos(){            // 工程を書き換えたら「入れる場所」の候補も新しくする
+  $('optRows').querySelectorAll('.vcard').forEach(c => c.querySelectorAll('.vstep').forEach(d =>
+    d.querySelector('select').innerHTML = posOptions(draftOpts[c.dataset.i].steps[d.dataset.j])));
+}
+function setVariants(r){
+  $('fVname').value = r?.vname || '';
+  draftAlts = (r?.alts || []).map(a => ({name: a.name || '', ingredients: a.ingredients || '', steps: a.steps || ''}));
+  draftOpts = (r?.opts || []).map(o => ({name: o.name || '', ingredients: o.ingredients || '', steps: (o.steps || []).map(x => ({...x}))}));
+  drawVariants();
+}
+/* 保存する形。使っていないレシピには何も足さない */
+function takeVariants(){
+  for(let i = draftAlts.length - 1; i >= 0; i--){ const a = draftAlts[i]; if(!(a.name + a.ingredients + a.steps).trim()) removeAlt(i); }
+  const opts = draftOpts.map(o => ({name: o.name.trim(), ingredients: o.ingredients, steps: o.steps.map(x => ({...x, t: x.t.replace(/\s*\n\s*/g, ' ').trim()})).filter(x => x.t)}))
+    .filter(o => o.name || o.ingredients.trim() || o.steps.length);
+  return {...(draftAlts.length ? {vname: $('fVname').value.trim(), alts: draftAlts.map(a => ({...a, name: a.name.trim()}))} : {}), ...(opts.length ? {opts} : {})};
+}
+$('btnAddAlt').onclick = () => { draftAlts.push({name: '', ingredients: '', steps: ''}); drawVariants(); $('altRows').lastElementChild.querySelector('input').focus(); };
+$('btnAddOpt').onclick = () => { draftOpts.push({name: '', ingredients: '', steps: [{v: null, n: 0, m: 'end', t: ''}]}); drawVariants(); $('optRows').lastElementChild.querySelector('input').focus(); };
+$('fSteps').addEventListener('change', refreshPos);
+
 function drawImages(){
   const row = $('imgRow'); row.innerHTML = '';
   draftImages.forEach((im,i) => {
@@ -1358,6 +1536,7 @@ function openEditor(id){
   $('fIngredients').value = r?.ingredients || '';
   $('fSteps').value = r?.steps || '';
   $('fNotes').value = r?.notes || '';
+  setVariants(r);
   $('linkRows').innerHTML = '';
   const ls = (r?.links || []).filter(Boolean);
   (ls.length ? ls : ['']).forEach(linkRow);
@@ -1377,6 +1556,7 @@ async function save(){
     insta: $('fInsta').value.trim(),
     country: $('fCountry').value, date: draftWish ? '' : $('fDate').value.trim(),
     ingredients: $('fIngredients').value, steps: $('fSteps').value, notes: $('fNotes').value,
+    ...takeVariants(),
     links: [...$('linkRows').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean),
     images: draftImages, updated: Date.now()
   };
@@ -1512,12 +1692,25 @@ function parseMd(text){
   // セクションに振り分け
   const isHeading = l => /^#{1,6}\s/.test(l);
   const plainHead = l => { const t = l.trim().replace(/^#{1,6}\s*/,'').replace(/[*_【】\[\]]/g,'').replace(/[:：]$/,'').trim(); return t; };
-  const buckets = {ingredients:[], steps:[], notes:[], head:[]};
-  let cur = 'head';
+  const newBuckets = () => ({ingredients:[], steps:[], notes:[], head:[]});
+  const main = newBuckets(), vars = [], plus = [];   // vars＝「作り方A: 名前」のまとまり、plus＝「＋α: 名前」のまとまり
+  let buckets = main, cur = 'head';
+  const half = t => t.replace(/[Ａ-Ｚ０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+  const blockOf = (t, heading) => {
+    const h = half(t.replace(/^#{1,6}\s*/, '').replace(/\*\*/g, '').trim());
+    let m = h.match(heading ? /^作り方\s*([A-Z])(?:\s*[:：]\s*(.*)|\s*)$/ : /^作り方\s*([A-Z])\s*[:：]\s*(.*)$/);
+    if(m) return {list: vars, letter: m[1], name: (m[2] || '').trim()};
+    m = h.match(/^[＋+]\s*(?:α|a|アルファ)\s*[:：]\s*(.+)$/i);
+    return m ? {list: plus, name: m[1].trim()} : null;
+  };
   for(const raw of lines){
     const l = raw.replace(/\s+$/,'');
     const t = l.trim();
     if(/^#\s/.test(l) && !rec.title){ rec.title = t.replace(/^#\s*/,'').trim(); continue; }
+    const blk = blockOf(t, isHeading(l));
+    if(blk){ buckets = newBuckets(); blk.b = buckets; blk.list.push(blk); cur = 'ingredients'; continue; }
+    if(buckets !== main && isHeading(l) && !/^#{3,}\s/.test(l)) buckets = main;   // ## の見出しで、まとまりは終わり
+    if(buckets !== main && !isHeading(l) && SEC.notes.test(plainHead(t)) && t.length <= 12 && !/^[-*\d]/.test(t)) buckets = main;
     const asHead = isHeading(l) || (t.length <= 12 && Object.values(SEC).some(re => re.test(plainHead(t))) && !/^[-*\d①-⑳]/.test(t));
     if(asHead){
       const h = plainHead(t);
@@ -1528,6 +1721,7 @@ function parseMd(text){
     if(META.test(l) && cur === 'head') continue;
     if(cur in buckets) buckets[cur].push(l);
   }
+  buckets = main;
   // タイトルがない（装飾なしコピー）→ 最初の意味のある行
   if(!rec.title){
     const first = buckets.head.find(l => l.trim() && !META.test(l) && !/^(ジャンル|区分|国|作った日)/.test(l.trim()));
@@ -1535,8 +1729,9 @@ function parseMd(text){
   }
 
   // 材料
+  const ingrOf = list => {
   const ingr = [];
-  for(const l of buckets.ingredients){
+  for(const l of list){
     const t = l.trim();
     if(!t || /^\|?\s*:?-{2,}/.test(t)) continue;           // 空行・表の区切り
     if(/^\|/.test(t)){
@@ -1548,11 +1743,13 @@ function parseMd(text){
       ingr.push(t.replace(/^[-*・•]\s*/, '').replace(/\*\*/g,''));
     }
   }
-  if(ingr.length) rec.ingredients = ingr.join('\n');
+  return ingr.join('\n'); };
+  const ingrMain = ingrOf(buckets.ingredients); if(ingrMain) rec.ingredients = ingrMain;
 
   // 工程（番号をそろえる）
+  const stepsOf = list => {
   const steps = [];
-  for(const l of buckets.steps){
+  for(const l of list){
     let t = l.trim(); if(!t) continue;
     t = t.replace(/\*\*/g,'');
     const m = t.match(/^(?:(\d+)\s*[\.．、)）]|([①-⑳]))\s*(.*)$/);
@@ -1560,7 +1757,28 @@ function parseMd(text){
     else if(/^[-*・•]\s*/.test(t)) steps.push(t.replace(/^[-*・•]\s*/,''));
     else steps.push(t);   // 番号なしの行（プレビューからのコピー）は1行＝1工程
   }
-  if(steps.length) rec.steps = steps.map((t,i) => `${i+1}. ${t}`).join('\n');
+  return steps; };
+  const numbered = a => a.map((t,i) => `${i+1}. ${t}`).join('\n');
+  const stepsMain = stepsOf(buckets.steps); if(stepsMain.length) rec.steps = numbered(stepsMain);
+
+  // 作り方A・B…（番号のない「共通の材料」が上にあれば、それぞれの頭に付ける）
+  if(vars.length){
+    const vs = vars.map(x => ({name: x.name, ingredients: [ingrMain, ingrOf(x.b.ingredients)].filter(Boolean).join('\n'), steps: numbered([...stepsMain, ...stepsOf(x.b.steps)])}));
+    rec.vname = vs[0].name; rec.ingredients = vs[0].ingredients; rec.steps = vs[0].steps;
+    if(vs.length > 1) rec.alts = vs.slice(1);
+  }
+  // ＋α
+  if(plus.length){
+    const idx = c => { const i = vars.findIndex(x => x.letter === c); return i < 0 ? c.charCodeAt(0) - 65 : i; };
+    rec.opts = plus.map(x => ({name: x.name,
+      ingredients: ingrOf(x.b.ingredients).split('\n').map(l => { const h = half(l.slice(0, 12)), m = h.match(V_PREFIX); return m ? m[1].replace(/[A-Z]/g, c => vLetter(idx(c))) + ': ' + l.slice(m[0].length) : l; }).join('\n'),
+      steps: stepsOf(x.b.steps).map(t => {
+        const m = half(t.slice(0, 24)).match(/^([A-Z]?)\s*(?:の?工程\s*)?(?:(\d+)\s*(のあと|の後|のかわり|の代わり)に?|(最初|はじめ|最後)に?)\s*[:：]\s*/);
+        if(!m) return {v: null, n: 0, m: 'end', t};
+        const v = m[1] ? idx(m[1]) : null, body = t.slice(m[0].length);
+        return m[4] ? {v, n: 0, m: m[4] === '最後' ? 'end' : 'after', t: body} : {v, n: Number(m[2]), m: /かわり|代わり/.test(m[3]) ? 'replace' : 'after', t: body};
+      }).filter(x => x.t)}));
+  }
 
   // メモ ＋ リンク抽出
   const links = [];
@@ -1592,6 +1810,7 @@ async function importMdText(text, {intoOpenEditor = false} = {}){
   if(rec.ingredients) $('fIngredients').value = rec.ingredients;
   if(rec.steps)       $('fSteps').value       = rec.steps;
   if(rec.notes)       $('fNotes').value       = rec.notes;
+  if(rec.alts || rec.opts) setVariants(rec);
   if(rec.links?.length){
     const have = [...$('linkRows').querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
     $('linkRows').innerHTML = '';
